@@ -287,7 +287,77 @@ export class CircuitBreakerService {
   }
 
   async clearDaily404Quarantines(): Promise<number> {
+    const [quarantines, healthStates] = await Promise.all([
+      this.store.getAllQuarantines(),
+      this.store.getAllRouteHealth(),
+    ]);
+    const retired410Keys = new Set(
+      quarantines
+        .filter((q) => q.reason.startsWith('RETIRED_MODEL_410'))
+        .map((q) => q.key),
+    );
+    const clearedKeys = new Set(
+      quarantines
+        .filter((q) => q.reason.startsWith('MODEL_NOT_FOUND_404'))
+        .map((q) => q.key),
+    );
+
+    await Promise.all(
+      healthStates
+        .filter(
+          (h) =>
+            h.state !== 'CLOSED' &&
+            !retired410Keys.has(h.key) &&
+            (clearedKeys.has(h.key) || h.failureClass === 'retirement'),
+        )
+        .map((h) =>
+          this.store.saveRouteHealth(
+            {
+              ...h,
+              state: 'CLOSED',
+              consecutiveFailures: 0,
+              expiresAtEpochMs: 0,
+              halfOpenLeaseExpiresAt: null,
+            },
+            86400,
+          ),
+        ),
+    );
+
     return this.store.clearQuarantinesByReason('MODEL_NOT_FOUND_404');
+  }
+
+  private async removeModelFromCatalog(
+    providerId: ProviderConfig['id'],
+    modelId: string,
+  ): Promise<void> {
+    const models = await this.store.getModels();
+    if (!models) return;
+    const filtered = models.filter(
+      (m) => !(m.providerId === providerId && m.id === modelId),
+    );
+    if (filtered.length !== models.length) {
+      await this.store.saveModels(filtered);
+    }
+  }
+
+  private async markModelToolsUnsupported(
+    providerId: ProviderConfig['id'],
+    modelId: string,
+  ): Promise<void> {
+    const models = await this.store.getModels();
+    if (!models) return;
+    let changed = false;
+    const updated = models.map((m) => {
+      if (m.providerId === providerId && m.id === modelId && m.capabilities?.tools !== false) {
+        changed = true;
+        return { ...m, capabilities: { ...(m.capabilities || {}), tools: false } };
+      }
+      return m;
+    });
+    if (changed) {
+      await this.store.saveModels(updated);
+    }
   }
 
   private async markRouteOpen(params: {
@@ -380,6 +450,16 @@ export class CircuitBreakerService {
       return 'KEY_MARKED_INVALID';
     }
 
+    // Paid/insufficient balance on a specific model (e.g. Z.AI code 1113 on glm-5.3-flash) -> remove model immediately
+    if (
+      (statusCode === 400 || statusCode === 402 || statusCode === 403) &&
+      /"code"\s*:\s*"?1113"?|insufficient balance|no resource package/i.test(error) &&
+      provider.id === 'zai_glm'
+    ) {
+      await this.removeModelFromCatalog(provider.id, modelId);
+      return 'RETIRED_MODEL';
+    }
+
     // 402 -> Trial/credit exhausted
     if (statusCode === 402) {
       if (provider.requiresApiKey && !isSyntheticKey) {
@@ -427,6 +507,7 @@ export class CircuitBreakerService {
         }),
         this.store.incrementDailyMetric('quarantines', 1),
       ]);
+      await this.removeModelFromCatalog(provider.id, modelId);
       return 'RETIRED_MODEL';
     }
 
@@ -437,6 +518,7 @@ export class CircuitBreakerService {
         error,
       );
     if (isToolCapabilityMismatch) {
+      await this.markModelToolsUnsupported(provider.id, modelId);
       const ttlSeconds = 15 * 60;
       const expiresAtEpochMs = nowMs + ttlSeconds * 1000;
       const state: CircuitState = {
@@ -495,6 +577,11 @@ export class CircuitBreakerService {
         }),
         this.store.incrementDailyMetric('quarantines', 1),
       ]);
+      const isZdrPolicy404 =
+        provider.id === 'openrouter' && /zero data retention|data policy/i.test(error);
+      if (!isZdrPolicy404) {
+        await this.removeModelFromCatalog(provider.id, modelId);
+      }
       this.auditLogger.logSystem('warn', 'Model quarantined until daily sync (404)', {
         providerId: provider.id,
         modelId,
@@ -566,8 +653,14 @@ export class CircuitBreakerService {
       }
       ttlSeconds = Math.max(2, ttlSeconds);
 
+      const isOpenRouterAccount429 =
+        provider.id === 'openrouter' &&
+        /free-models-per-day|free-models-per-min|daily limit|per day|per-day|insufficient credit|credit balance/i.test(
+          error,
+        );
       const qKey =
-        provider.quotaScope === 'provider_shared'
+        provider.quotaScope === 'provider_shared' &&
+        (provider.id !== 'openrouter' || isOpenRouterAccount429)
           ? `key:${provider.id}:${keyId}`
           : `keymodel:${provider.id}:${keyId}:${modelId}`;
       const expiresAtEpochMs = nowMs + ttlSeconds * 1000;

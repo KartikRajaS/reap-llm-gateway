@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import http from 'http';
 import { createGatewayApp } from './app';
 import { DEFAULT_DEV_ENCRYPTION_KEY, env } from './config/env';
+import { isStrictlyFreeModel } from './providers/provider.registry';
 import {
   GatewaySettings,
   getDefaultGatewaySettings,
@@ -77,6 +78,7 @@ export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
 
   const providerTierMap = new Map(providers.map((p) => [p.id, p.costTier ?? 'free_permanent']));
   const customProviderSet = new Set(providers.filter((p) => p.custom).map((p) => p.id));
+  const providerMap = new Map(providers.map((p) => [p.id, p]));
   const seedModels = getSeedModels();
   const seedModelMap = new Map(seedModels.map((sm) => [`${sm.providerId}:${sm.id}`, sm]));
   let models = await store.getModels();
@@ -88,7 +90,19 @@ export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
     const upgradedModels = models.map((m) => {
       const normalized = normalizeCatalogModelDefaults(m, providerTierMap.get(m.providerId));
       const seed = seedModelMap.get(`${normalized.providerId}:${normalized.id}`);
-      if (seed?.deprecated && !customProviderSet.has(normalized.providerId)) {
+      const prov = providerMap.get(normalized.providerId);
+      const excludedBuiltIn =
+        !customProviderSet.has(normalized.providerId) &&
+        prov &&
+        !isStrictlyFreeModel(prov, { id: normalized.id });
+      if (
+        normalized.providerId === 'nvidia_nim' &&
+        normalized.contextWindow === 32768 &&
+        !/qwen2\.5-coder|gemma-3-4b/i.test(normalized.id)
+      ) {
+        normalized.contextWindow = 131072;
+      }
+      if ((seed?.deprecated && !customProviderSet.has(normalized.providerId)) || excludedBuiltIn) {
         normalized.deprecated = true;
         normalized.enabled = false;
       }

@@ -162,7 +162,6 @@ export const QuotaMatrixTable: React.FC<Props> = ({ quotas }) => {
             <option value="ACTIVE">ACTIVE</option>
             <option value="HALF_OPEN">HALF_OPEN</option>
             <option value="COOLDOWN">COOLDOWN</option>
-            <option value="QUARANTINED">QUARANTINED</option>
             <option value="INVALID">INVALID</option>
             <option value="IGNORED">IGNORED</option>
           </select>

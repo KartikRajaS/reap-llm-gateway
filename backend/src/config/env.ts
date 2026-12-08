@@ -86,7 +86,7 @@ export const env: AppEnv = {
   ),
   logRetentionMax: parseNum(process.env.LOG_RETENTION_MAX, 5000),
   logRedactSecrets: parseBool(process.env.LOG_REDACT_SECRETS, true),
-  maxFailoverHops: parseNum(process.env.MAX_FAILOVER_HOPS, 6),
+  maxFailoverHops: parseNum(process.env.MAX_FAILOVER_HOPS, 12),
   hedgingEnabled: parseBool(process.env.HEDGING_ENABLED, true),
   hedgeMaxBytes: parseNum(process.env.HEDGE_MAX_BYTES, 65536),
   firstTokenTimeoutMs: parseNum(process.env.FIRST_TOKEN_TIMEOUT_MS, 15000),

@@ -77,12 +77,16 @@ export function createOpenAIRoutes(deps: {
   router.get(
     '/models',
     asyncHandler(async (req: Request, res: Response) => {
-      const [providers, models, keys, combos] = await Promise.all([
+      const [providers, models, keys, combos, quarantines] = await Promise.all([
         store.getProviders(),
         store.getModels(),
         store.getApiKeys(),
         store.getRoutingCombos(),
+        store.getAllQuarantines(),
       ]);
+      const quarantinedModelKeys = new Set(
+        quarantines.filter((q) => q.status === 'QUARANTINED').map((q) => q.key),
+      );
       const readyOnly = req.query.ready === 'true';
       const providerMap = new Map((providers || []).map((p) => [p.id, p]));
 
@@ -109,6 +113,7 @@ export function createOpenAIRoutes(deps: {
       for (const m of models || []) {
         const p = providerMap.get(m.providerId);
         if (!m.enabled || m.deprecated || !p || !p.enabled || p.deprecated) continue;
+        if (quarantinedModelKeys.has(`model:${m.providerId}:${m.id}`)) continue;
         if (readyOnly) {
           if (p.requiresApiKey) {
             const hasActiveKey = keys.some(

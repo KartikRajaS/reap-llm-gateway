@@ -112,6 +112,7 @@ export interface StoredApiKey {
   ignoreUntil?: number | null;
   maxConcurrent?: number;
   accountTier?: BazaarLinkAccountTier;
+  rpdLimitOverride?: number | null;
   lastError?: string | null;
   failedAt?: string | null;
   lastValidatedAt?: string | null;
@@ -904,7 +905,8 @@ export function getSeedModels(): CatalogModelConfig[] {
       weight: 3,
       tier: 'LOW',
       isClassifier: true,
-      enabled: true,
+      enabled: false,
+      deprecated: true,
       contextWindow: 131072,
       limits: { rpm: 30, rpd: 14400, tpm: 15000, tpd: null },
       isFreeVerified: true,
@@ -1061,7 +1063,8 @@ export function getSeedModels(): CatalogModelConfig[] {
       weight: 8,
       tier: 'HIGH',
       isClassifier: false,
-      enabled: true,
+      enabled: false,
+      deprecated: true,
       contextWindow: 131072,
       limits: { rpm: 40, rpd: null, tpm: null, tpd: null },
       isFreeVerified: true,
@@ -1090,7 +1093,7 @@ export function getSeedModels(): CatalogModelConfig[] {
       isClassifier: false,
       enabled: true,
       contextWindow: 131072,
-      limits: { rpm: 20, rpd: 50, tpm: null, tpd: null },
+      limits: { rpm: 20, rpd: null, tpm: null, tpd: null },
       isFreeVerified: true,
     },
 

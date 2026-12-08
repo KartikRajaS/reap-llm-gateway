@@ -70,17 +70,17 @@ export class QuotaService {
   effectiveLimits(
     provider: ProviderConfig,
     model: CatalogModelConfig,
-    key?: Pick<StoredApiKey, 'accountTier'>,
+    key?: Pick<StoredApiKey, 'accountTier' | 'rpdLimitOverride'>,
   ): ModelLimits {
     const baseLimits: ModelLimits =
       provider.quotaScope === 'provider_shared' && provider.sharedLimits
         ? {
-            rpm: model.limits.rpm ?? provider.sharedLimits.rpm,
-            rpd: model.limits.rpd ?? provider.sharedLimits.rpd,
-            tpm: model.limits.tpm ?? provider.sharedLimits.tpm,
-            tpd: model.limits.tpd ?? provider.sharedLimits.tpd,
-            rpmo: model.limits.rpmo ?? provider.sharedLimits.rpmo,
-            tpmo: model.limits.tpmo ?? provider.sharedLimits.tpmo,
+            rpm: provider.sharedLimits.rpm ?? model.limits.rpm,
+            rpd: provider.sharedLimits.rpd ?? model.limits.rpd,
+            tpm: provider.sharedLimits.tpm ?? model.limits.tpm,
+            tpd: provider.sharedLimits.tpd ?? model.limits.tpd,
+            rpmo: provider.sharedLimits.rpmo ?? model.limits.rpmo,
+            tpmo: provider.sharedLimits.tpmo ?? model.limits.tpmo,
           }
         : model.limits;
 
@@ -93,16 +93,27 @@ export class QuotaService {
       };
     }
 
+    if (
+      provider.id === 'openrouter' &&
+      typeof key?.rpdLimitOverride === 'number' &&
+      key.rpdLimitOverride > 0
+    ) {
+      return {
+        ...baseLimits,
+        rpd: key.rpdLimitOverride,
+      };
+    }
+
     return baseLimits;
   }
 
   private async resolveKeyForLimits(
     provider: ProviderConfig,
     keyId: string,
-    key?: Pick<StoredApiKey, 'accountTier'>,
-  ): Promise<Pick<StoredApiKey, 'accountTier'> | undefined> {
+    key?: Pick<StoredApiKey, 'accountTier' | 'rpdLimitOverride'>,
+  ): Promise<Pick<StoredApiKey, 'accountTier' | 'rpdLimitOverride'> | undefined> {
     if (key) return key;
-    if (provider.id !== 'bazaarlink') return undefined;
+    if (provider.id !== 'bazaarlink' && provider.id !== 'openrouter') return undefined;
     const keys = await this.store.getApiKeys();
     return keys.find((k) => k.id === keyId);
   }
@@ -112,7 +123,7 @@ export class QuotaService {
     model: CatalogModelConfig,
     keyId: string,
     estimatedInputTokens: number,
-    key?: Pick<StoredApiKey, 'accountTier'>,
+    key?: Pick<StoredApiKey, 'accountTier' | 'rpdLimitOverride'>,
   ): Promise<{ ok: boolean; reason?: string; remainingScore: number }> {
     const scopeKey = this.buildScopeKey(provider, model.id, keyId);
     const resolvedKey = await this.resolveKeyForLimits(provider, keyId, key);
@@ -188,7 +199,7 @@ export class QuotaService {
     model: CatalogModelConfig,
     keyId: string,
     estimatedInputTokens: number,
-    key?: Pick<StoredApiKey, 'accountTier'>,
+    key?: Pick<StoredApiKey, 'accountTier' | 'rpdLimitOverride'>,
   ): Promise<{ allowed: boolean; reason?: string }> {
     const scopeKey = this.buildScopeKey(provider, model.id, keyId);
     const resolvedKey = await this.resolveKeyForLimits(provider, keyId, key);
@@ -341,7 +352,10 @@ export class QuotaService {
       const providerKeys = keys.filter((k) => k.providerId === provider.id);
 
       const effectiveKeys: Array<
-        Pick<StoredApiKey, 'id' | 'alias' | 'status' | 'ignored' | 'lastError' | 'accountTier'>
+        Pick<
+          StoredApiKey,
+          'id' | 'alias' | 'status' | 'ignored' | 'lastError' | 'accountTier' | 'rpdLimitOverride'
+        >
       > =
         providerKeys.length > 0
           ? providerKeys
@@ -397,6 +411,10 @@ export class QuotaService {
           } else if (activeQ) {
             status = activeQ.status;
             statusReason = `${activeQ.reason} (resets ${activeQ.expiresAt})`;
+          }
+
+          if (status === 'QUARANTINED') {
+            continue;
           }
 
           const totalSamples = (health?.successes || 0) + (health?.failures || 0);

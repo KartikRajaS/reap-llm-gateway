@@ -86,6 +86,7 @@ export interface SafeApiKey {
   ignoreUntil?: number | null;
   maxConcurrent?: number;
   accountTier?: BazaarLinkAccountTier;
+  rpdLimitOverride?: number | null;
   lastError?: string | null;
   failedAt?: string | null;
   lastValidatedAt?: string | null;

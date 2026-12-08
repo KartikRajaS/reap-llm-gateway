@@ -366,6 +366,12 @@ export class ConformanceService {
     const choices = (callResult.data?.choices as Array<Record<string, unknown>> | undefined) || [];
     const message = (choices[0]?.message as Record<string, unknown> | undefined) || {};
     const content = typeof message.content === 'string' ? message.content : '';
+    const reasoning =
+      typeof message.reasoning === 'string'
+        ? message.reasoning
+        : typeof message.reasoning_content === 'string'
+          ? message.reasoning_content
+          : '';
     const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
 
     if (probe === 'tools') {
@@ -396,7 +402,7 @@ export class ConformanceService {
     }
 
     // 'chat' or 'vision'
-    if (content.trim().length > 0 || toolCalls.length > 0) {
+    if (content.trim().length > 0 || reasoning.trim().length > 0 || toolCalls.length > 0) {
       return { status: 'PASS', classification: 'response_ok' };
     }
 

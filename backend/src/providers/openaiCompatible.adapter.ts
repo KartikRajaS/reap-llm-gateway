@@ -244,16 +244,68 @@ function sanitizeMessagesForUpstream(messages: OpenAIMessage[]): OpenAIMessage[]
   });
 }
 
+function attachGeminiThoughtSignatures(messages: OpenAIMessage[]): OpenAIMessage[] {
+  return messages.map((msg) => {
+    if (!Array.isArray(msg.tool_calls) || msg.tool_calls.length === 0) {
+      return msg;
+    }
+    const patchedCalls = msg.tool_calls.map((rawTc) => {
+      if (!rawTc || typeof rawTc !== 'object') return rawTc;
+      const tc = rawTc as Record<string, unknown>;
+      const existingExtra =
+        tc.extra_content && typeof tc.extra_content === 'object'
+          ? (tc.extra_content as Record<string, unknown>)
+          : {};
+      const existingGoogle =
+        existingExtra.google && typeof existingExtra.google === 'object'
+          ? (existingExtra.google as Record<string, unknown>)
+          : {};
+      if (typeof existingGoogle.thought_signature === 'string' && existingGoogle.thought_signature.length > 0) {
+        return tc;
+      }
+      return {
+        ...tc,
+        extra_content: {
+          ...existingExtra,
+          google: {
+            ...existingGoogle,
+            thought_signature: 'skip_thought_signature_validator',
+          },
+        },
+      };
+    });
+    return { ...msg, tool_calls: patchedCalls };
+  });
+}
+
 export function prepareChatPayload(
   provider: ProviderConfig,
   modelId: string,
   request: ChatCompletionRequest,
 ): ChatCompletionRequest {
+  const sanitizedMessages = sanitizeMessagesForUpstream(request.messages);
   const payload: ChatCompletionRequest = {
     ...request,
     model: modelId,
-    messages: sanitizeMessagesForUpstream(request.messages),
+    messages:
+      provider.id === 'google_gemini'
+        ? attachGeminiThoughtSignatures(sanitizedMessages)
+        : sanitizedMessages,
   };
+
+  // Many OpenAI-compatible upstreams (notably Google Gemini) reject requests
+  // that specify both `max_tokens` and `max_completion_tokens`.
+  const maxComp = payload.max_completion_tokens;
+  if (typeof maxComp === 'number' && Number.isFinite(maxComp)) {
+    if (typeof payload.max_tokens === 'number' && Number.isFinite(payload.max_tokens)) {
+      payload.max_tokens = Math.min(payload.max_tokens, maxComp);
+    } else {
+      payload.max_tokens = maxComp;
+    }
+    delete payload.max_completion_tokens;
+  } else if ('max_completion_tokens' in payload) {
+    delete payload.max_completion_tokens;
+  }
 
   if (provider.id === 'google_gemini' || provider.strictSchema) {
     for (const key of STRICT_UNSUPPORTED_PARAMS) {

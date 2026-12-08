@@ -188,6 +188,29 @@ export const ProviderKeyManager: React.FC<Props> = ({
     }
   };
 
+  const handleUpdateOpenRouterKeyRpd = async (
+    key: SafeApiKey,
+    rawVal: string,
+  ) => {
+    setBusyId(key.id);
+    setMessage(null);
+    setErrorMsg(null);
+    const rpdLimitOverride = rawVal === 'default' ? null : Number(rawVal);
+    try {
+      const res = await api.updateKey(key.id, { rpdLimitOverride });
+      setMessage(
+        rpdLimitOverride
+          ? `Updated "${res.key.alias}" daily quota override -> ${rpdLimitOverride} RPD.`
+          : `Reset "${res.key.alias}" daily quota to OpenRouter provider default.`,
+      );
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update OpenRouter key RPD');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleValidateKey = async (k: SafeApiKey) => {
     setBusyId(k.id);
     setMessage(null);
@@ -442,6 +465,7 @@ export const ProviderKeyManager: React.FC<Props> = ({
                   >
                     <option value={50}>50 RPD (Free default)</option>
                     <option value={1000}>1000 RPD ($10+ topped up)</option>
+                    <option value={1400}>1400 RPD (High-tier)</option>
                   </select>
                 </div>
               )}
@@ -517,6 +541,22 @@ export const ProviderKeyManager: React.FC<Props> = ({
                               )}
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              {provider.id === 'openrouter' && (
+                                <select
+                                  value={k.rpdLimitOverride ?? 'default'}
+                                  disabled={busyId === k.id}
+                                  aria-label={`OpenRouter RPD override for ${k.alias}`}
+                                  onChange={(e) =>
+                                    void handleUpdateOpenRouterKeyRpd(k, e.target.value)
+                                  }
+                                  className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-mono text-slate-200 disabled:opacity-50"
+                                >
+                                  <option value="default">Provider RPD ({provider.sharedLimits?.rpd ?? 50})</option>
+                                  <option value={50}>50 RPD (Free)</option>
+                                  <option value={1000}>1000 RPD ($10+)</option>
+                                  <option value={1400}>1400 RPD (High-tier)</option>
+                                </select>
+                              )}
                               {provider.id === 'bazaarlink' && (
                                 <select
                                   value={k.accountTier ?? 'free_no_credit'}

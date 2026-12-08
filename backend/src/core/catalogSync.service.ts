@@ -27,6 +27,8 @@ export class CatalogSyncService {
     totalModels: number;
     syncedProviders: ProviderId[];
   }> {
+    await this.circuitBreaker.clearDaily404Quarantines();
+
     const [providers, keys, currentModels] = await Promise.all([
       this.store.getProviders(),
       this.store.getApiKeys(),

@@ -115,6 +115,7 @@ export const api = {
     alias: string;
     apiKey: string;
     accountTier?: 'free_no_credit' | 'free_with_credit';
+    rpdLimitOverride?: number | null;
   }) =>
     request<{ key: SafeApiKey }>('/api/settings/keys', {
       method: 'POST',
@@ -126,6 +127,7 @@ export const api = {
       alias?: string;
       apiKey?: string;
       accountTier?: 'free_no_credit' | 'free_with_credit';
+      rpdLimitOverride?: number | null;
     },
   ) =>
     request<{ key: SafeApiKey }>(`/api/settings/keys/${encodeURIComponent(keyId)}`, {

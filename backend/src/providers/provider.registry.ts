@@ -138,8 +138,14 @@ export function isStrictlyFreeModel(provider: ProviderConfig, model: DiscoveredM
       'stealth/glyph-cluster',
       'deepseek/deepseek-v4-flash-0731free',
     ]);
-    if (curatedFreeIds.has(idLower) || idLower.endsWith('-free') || idLower.endsWith(':free')) {
+    if (curatedFreeIds.has(idLower)) {
       return true;
+    }
+    if (idLower === 'auto:free' || !idLower.includes('/')) {
+      return false;
+    }
+    if (idLower.endsWith(':free') && curatedFreeIds.has(idLower.slice(0, -5))) {
+      return false;
     }
     const promptPrice = model.pricing?.prompt;
     const completionPrice = model.pricing?.completion;
@@ -150,7 +156,7 @@ export function isStrictlyFreeModel(provider: ProviderConfig, model: DiscoveredM
   }
 
   if (provider.id === 'google_gemini') {
-    // Only include free-tier Gemini / Gemma chat models, exclude embedding/imagen/veo/tts/aqa
+    // Only include free-tier Gemini / Gemma chat models, exclude image/media/embedding/tts/transcribe/404-retired
     if (
       idLower.includes('embedding') ||
       idLower.includes('imagen') ||
@@ -158,7 +164,15 @@ export function isStrictlyFreeModel(provider: ProviderConfig, model: DiscoveredM
       idLower.includes('aqa') ||
       idLower.includes('tts') ||
       idLower.includes('robotics') ||
-      idLower.includes('native-audio')
+      idLower.includes('native-audio') ||
+      idLower.includes('-image') ||
+      idLower.includes('nano-banana') ||
+      idLower.includes('transcribe') ||
+      idLower.includes('computer-use') ||
+      idLower === 'gemini-2.5-pro' ||
+      idLower === 'gemini-2.5-flash-lite' ||
+      idLower === 'gemini-4-argon' ||
+      idLower === 'gemma-3-12b-it'
     ) {
       return false;
     }
@@ -166,7 +180,38 @@ export function isStrictlyFreeModel(provider: ProviderConfig, model: DiscoveredM
   }
 
   if (provider.id === 'groq') {
-    if (idLower.includes('whisper') || idLower.includes('guard') || idLower.includes('tts')) {
+    if (
+      idLower.includes('whisper') ||
+      idLower.includes('guard') ||
+      idLower.includes('tts') ||
+      idLower.includes('orpheus')
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  if (provider.id === 'nvidia_nim') {
+    if (isNonChatMediaModel(model)) return false;
+    if (
+      idLower.includes('embedqa') ||
+      idLower.includes('nemoretriever') ||
+      idLower.includes('nemoguard') ||
+      idLower.includes('safety-guard') ||
+      idLower.includes('content-safety') ||
+      idLower.includes('gliner') ||
+      idLower.includes('-pii') ||
+      idLower.includes('nvclip') ||
+      idLower.includes('video-detector') ||
+      idLower.includes('riva-translate') ||
+      idLower.includes('pplx-decider') ||
+      idLower.includes('ising-calibration') ||
+      idLower === 'nvidia/llama-3.1-nemotron-70b-instruct' ||
+      idLower === 'bigcode/starcoder2-15b' ||
+      idLower === 'google/gemma-3-12b-it' ||
+      idLower === 'google/gemma-3-4b-it' ||
+      idLower === 'nvidia/cosmos-reason2-8b'
+    ) {
       return false;
     }
     return true;
@@ -185,8 +230,8 @@ export function isStrictlyFreeModel(provider: ProviderConfig, model: DiscoveredM
   }
 
   if (provider.id === 'zai_glm') {
-    // Only permanent free flash variants on Z.AI; exclude paid GLM tiers
-    return /^glm-[0-9.]+-flash(-[a-z0-9-]+)?$/i.test(idLower);
+    // Only permanent free flash variants on Z.AI (exclude paid glm-5.3-flash / code 1113 tiers)
+    return /^glm-4(?:\.5)?-flash(?:x|-250414)?$/i.test(idLower);
   }
 
   if (provider.id === 'kilo_gateway') {
@@ -265,13 +310,24 @@ export function mergeDiscoveredModels(params: {
     seenIds.add(item.id);
     const existing = existingMap.get(item.id);
     const discoveredCaps = extractDiscoveredCapabilities(item);
+    const defaultContextWindow =
+      provider.id === 'nvidia_nim' &&
+      !/qwen2\.5-coder|gemma-3-4b/i.test(item.id)
+        ? 131072
+        : undefined;
     if (existing) {
+      const upgradedCtx =
+        provider.id === 'nvidia_nim' &&
+        existing.contextWindow === 32768 &&
+        defaultContextWindow
+          ? defaultContextWindow
+          : existing.contextWindow;
       merged.push(
         normalizeCatalogModelDefaults(
           {
             ...existing,
             displayName: existing.displayName || item.displayName || item.id,
-            contextWindow: item.contextWindow ?? existing.contextWindow,
+            contextWindow: item.contextWindow ?? upgradedCtx,
             capabilities: discoveredCaps
               ? { ...(existing.capabilities || {}), ...discoveredCaps }
               : existing.capabilities,
@@ -295,7 +351,7 @@ export function mergeDiscoveredModels(params: {
             isClassifier: inferred.isClassifier,
             enabled: true,
             codingOptimized: inferred.codingOptimized,
-            contextWindow: item.contextWindow,
+            contextWindow: item.contextWindow ?? defaultContextWindow,
             capabilities: discoveredCaps,
             limits: provider.sharedLimits
               ? { ...provider.sharedLimits }
@@ -312,17 +368,22 @@ export function mergeDiscoveredModels(params: {
     }
   }
 
-  // Keep seeded/manual models, flagging previously discovered models missing from upstream list as deprecated
+  // Keep manually-configured/valid models, removing models absent upstream or no longer matching free/chat rules
   for (const existing of existingMap.values()) {
     if (!seenIds.has(existing.id)) {
-      const removedFromUpstream = discovered.length > 0 && existing.discoveredFromApi === true;
+      const isVirtualRouter = provider.id === 'openrouter' && existing.id === 'openrouter/free';
+      const removedFromUpstream =
+        !isVirtualRouter && discovered.length > 0 && existing.discoveredFromApi === true;
+      const excludedNonChat = !isStrictlyFreeModel(provider, { id: existing.id });
+      if (removedFromUpstream || excludedNonChat || existing.deprecated) {
+        continue;
+      }
       merged.push(
         normalizeCatalogModelDefaults(
           {
             ...existing,
             discoveredFromApi: existing.discoveredFromApi ?? false,
-            deprecated: removedFromUpstream ? true : existing.deprecated ?? false,
-            enabled: removedFromUpstream ? false : existing.enabled,
+            deprecated: false,
           },
           provider.costTier ?? 'free_permanent',
         ),

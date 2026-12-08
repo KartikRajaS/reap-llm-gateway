@@ -93,6 +93,7 @@ const CreateKeySchema = z.object({
   apiKey: z.string().min(4),
   maxConcurrent: z.number().int().min(1).max(32).optional(),
   accountTier: z.enum(['free_no_credit', 'free_with_credit']).optional(),
+  rpdLimitOverride: z.number().int().min(1).max(100000).nullable().optional(),
 });
 
 const UpdateKeySchema = z.object({
@@ -100,6 +101,7 @@ const UpdateKeySchema = z.object({
   apiKey: z.string().min(4).optional(),
   maxConcurrent: z.number().int().min(1).max(32).optional(),
   accountTier: z.enum(['free_no_credit', 'free_with_credit']).optional(),
+  rpdLimitOverride: z.number().int().min(1).max(100000).nullable().optional(),
 });
 
 const IgnoreKeySchema = z.object({
@@ -269,10 +271,12 @@ export function createSettingsRoutes(deps: {
           store.getScopedAgentKeys(),
         ]);
 
+      const activeModels = (models || []).filter((m) => m.enabled && !m.deprecated);
+
       res.json({
         providers: providers || [],
         keys: sanitizeKeysForResponse(keys),
-        models: models || [],
+        models: activeModels,
         settings,
         lastSyncedAt: masterCatalog?.syncedAt || null,
         combos,
@@ -516,6 +520,9 @@ export function createSettingsRoutes(deps: {
           : parsed.data.accountTier
             ? { accountTier: parsed.data.accountTier }
             : {}),
+        ...(parsed.data.rpdLimitOverride !== undefined
+          ? { rpdLimitOverride: parsed.data.rpdLimitOverride }
+          : {}),
         createdAt: new Date().toISOString(),
       };
 
@@ -570,6 +577,10 @@ export function createSettingsRoutes(deps: {
             ? Math.min(parsed.data.maxConcurrent ?? existing.maxConcurrent ?? 2, 2)
             : (parsed.data.maxConcurrent ?? existing.maxConcurrent),
         accountTier: parsed.data.accountTier ?? existing.accountTier,
+        rpdLimitOverride:
+          parsed.data.rpdLimitOverride !== undefined
+            ? parsed.data.rpdLimitOverride
+            : existing.rpdLimitOverride,
         ignored: rotatedSecret ? false : existing.ignored,
         ignoreUntil: rotatedSecret ? null : existing.ignoreUntil,
         status: rotatedSecret ? 'UNVERIFIED' : existing.status,

@@ -1,104 +1,163 @@
-# REAP LLM Gateway (Routing, Enforcement, Analytics & Proxy)
+# Free LLM API Competitive Intelligence
 
-REAP LLM Gateway is a production-hardened, Dockerized multi-protocol LLM gateway written in Node.js (TypeScript + Express) backed by Redis (`CacheyStore` persistence/caching layer) with a 2-screen React + Vite + Tailwind monitoring console (**Dashboard** and **Settings**).
+A CLI tool that analyzes free LLM API competitors from GitHub's `free-llm-api` topic and generates a competitive intelligence report.
 
-Coding agents connect using OpenAI Chat (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`), OpenAI Embeddings (`/v1/embeddings`), Anthropic Messages (`/v1/messages`), or Model Context Protocol (`/mcp` HTTP & `npm run mcp` stdio) with `model: "auto"`, specialized routing profiles (`auto:coding`, `auto:smart`, `auto:fast`, `auto:long`, `auto:vision`, `auto:reasoning`, `auto:private`, `auto:spread`), custom fallback chains (`chain:<name>`), or explicit model IDs.
+## Overview
 
----
+This tool discovers free LLM API repositories tagged with `free-llm-api` on GitHub, collects metadata (stars, forks, descriptions), and produces a comprehensive markdown report with:
 
-## Late-2026 Verified Provider Matrix
+- **Comparison table** of competitors (providers, APIs, key differentiators, last updated)
+- **Alerts** for notable changes (most popular, recently updated)
+- **Suggested follow-up actions** for ongoing monitoring
+- **Source citations** for all data points
 
-| Provider ID | Auth Mode | Cost Tier | Default Enabled | Prompt Privacy | Rotation / Quota Scope |
-|---|---|---|---|---|---|
-| `google_gemini` | API Key | `free_permanent` | Yes | Trains on free tier (`true`) | `least-loaded` / `per_model` (Midnight PT reset) |
-| `groq` | API Key | `free_permanent` | Yes | Zero-train (`false`) | `least-loaded` / `per_model` (Header-synced) |
-| `nvidia_nim` | API Key | `free_permanent` | Yes | Zero-train (`false`) | `least-loaded` / `per_model` (40 RPM free tier) |
-| `openrouter` | API Key | `free_permanent` | Yes | Zero-train / ZDR (`false`) | `least-loaded` / `provider_shared` (`:free` / `$0` only) |
-| `cloudflare_ai` | API Token + Acct ID | `free_permanent` | Auto when Account ID set | Zero-train (`false`) | `least-loaded` / `provider_shared` (10k Neurons/d) |
-| `sambanova` | API Key | `free_permanent` | Yes | Zero-train / ZDR (`false`) | `least-loaded` / `per_model` |
-| `zai_glm` | API Key | `free_permanent` | Yes | `unknown` | `least-loaded` / `per_model` (`glm-*-flash` only) |
-| `huggingface_router` | API Key | `trial_credit` | No (add key) | `unknown` | `round-robin` / `provider_shared` |
-| `cerebras` | API Key | `trial_credit` | No (opt-in) | Zero-train (`false`) | `highest-remaining-quota` / `per_model` |
-| `cohere` | API Key | `trial_credit` | No (trial) | Trains (`true`) | `round-robin` / `provider_shared` |
-| `xai_grok` | API Key | `trial_credit` | No (credit) | `unknown` | `round-robin` / `per_model` |
-| `kilo_gateway`, `ovh_ai` | Keyless | `free_keyless` | No (`KEYLESS_OPT_IN`) | `unknown` | `provider_shared` |
-| `ollama_local`, `lm_studio`, `llama_cpp` | Local Loopback | `local` | Env or Discover UI | Local ZDR (`false`) | `round-robin` / `per_model` |
-| `mistral`, `mistral_codestral` | API Key | `trial_credit` | No (`deprecated`) | Trains (`true`) | Legacy compatibility |
-| `custom:*` | Configurable | Configurable | Custom CRUD | Configurable | SSRF-validated custom OpenAI-compatible endpoints |
+## Features
 
----
+- ✅ GitHub API integration with rate limit handling and exponential backoff
+- ✅ SQLite caching with 1-hour TTL for performance
+- ✅ Competitor, Provider, API, Alert, and FollowUp data models with validation
+- ✅ Structured markdown report generation
+- ✅ CLI interface with configurable topic, output, and cache options
+- ✅ Competitive intelligence analysis (most popular, recently updated detection)
+- ✅ Suggested monitoring actions per competitor
 
-## Core Architecture & Reliability Features
-
-- **Zero Quota Leakage & Atomic Redis (`RedisCacheyStore`)**:
-  - Atomic Lua scripts handle quota reservation (`RESERVE_QUOTA_LUA`), post-failure refund (`REFUND_QUOTA_LUA`), single-probe `HALF_OPEN` lease fencing (`ACQUIRE_PROBE_LUA`), per-key concurrency semaphores (`CONCURRENCY_SEMAPHORE_LUA`), and daily `ScopedAgentKey` budgets (`AGENT_BUDGET_LUA`) with zero `redis.keys()` calls (cursor `SCAN` only).
-  - Canonical `poolId` deduplicates shared-provider quotas (OpenRouter, Cloudflare AI, Cohere, HuggingFace, Kilo, OVH).
-- **Resilient Streaming, Pre-Commit Failover & Adaptive Hedging**:
-  - `StreamOrchestrator` buffers upstream SSE frames until the first meaningful token arrives before committing HTTP 200 headers—catching inline HTTP 200 JSON errors, empty streams, and stalls cleanly for pre-commit failover.
-  - `HedgeExecutor` launches a staggered secondary attempt on idempotent stalled primaries (`firstTokenTimeoutMs` / `hedgeMaxBytes`), cancelling and refunding the losing branch cleanly.
-  - Think-tag normalization (`<think>` / `<thinking>`) and `ToolCallRescuer` recover structured reasoning & tool calls transparently.
-- **3-State Circuit Breaker & Admission Fairness**:
-  - Transitions `CLOSED` -> `OPEN` (`30s -> 2m -> 5m -> 15m -> 30m` escalation) -> `HALF_OPEN` with generation-fenced probe leases, HTTP `402` -> `QUOTA_EXHAUSTED`, and `404`/`410` -> model retirement quarantine (`maxRetiredSkips`).
-  - Two-phase non-blocking -> FIFO-queued `AdmissionQueueService` fairness prevents thundering herds while waiting up to `admissionQueueWaitMs` or `maxCooldownWaitMs`.
-- **Context Saver, Privacy Guards & Bounded Cache**:
-  - `freeOnlyGuard` blocks paid routes; `auto:private` and key `requirePrivacy` exclude providers with `trainsOnPrompts: true | 'unknown'`.
-  - `ContextTrimmerService` compacts oversized tool outputs, strips ANSI codes, and collapses repeated stack traces before upstream dispatch.
-  - Optional `ResponseCacheService` provides bounded TTL (`0..3600s`) response caching and single-flight coalescing (`X-REAP-Cache: HIT | COALESCED | MISS | BYPASS`).
-- **Diagnostics, Conformance & Security**:
-  - `GET /api/diagnostics/doctor` surfaces Redis health, `QUOTA_EXHAUSTED` / deprecated warnings, missing `CLOUDFLARE_ACCOUNT_ID`, and 90-day key rotation reminders.
-  - `POST /api/diagnostics/conformance/run` runs <=16-token stateless probes (`chat`, `streaming`, `tools`, `json_schema`, `vision`) storing verdicts + 7d rolling ratios without saving prompts.
-  - Strict `CORS_ORIGINS`, constant-time peppered SHA-256 `ScopedAgentKey` RBAC (`agent` blocked from `/api/settings/*`), prohibition of `?token=` query auth, SSRF & `pinnedHost` TLS verification, `auditBodyMode` (`full` / `redacted` / `metadata_only`), secret-free webhooks, `/healthz`, and `/readyz`.
-
----
-
-## Multi-Protocol & Agent Integrations
-
-### 1. Claude Code (`ANTHROPIC_BASE_URL`)
-```bash
-export ANTHROPIC_BASE_URL="http://localhost:4000"
-export ANTHROPIC_AUTH_TOKEN="reap-local-key"
-export ANTHROPIC_MODEL="auto:coding"
-claude
-```
-
-### 2. Codex CLI (`/v1/responses`)
-```toml
-# ~/.codex/config.toml
-model = "auto:coding"
-model_provider = "reap"
-
-[model_providers.reap]
-name = "REAP Free Gateway"
-base_url = "http://localhost:4000/v1"
-wire_api = "responses"
-env_key = "REAP_API_KEY"
-```
-
-### 3. MCP Tools (`/mcp` HTTP & `npm run mcp` Stdio)
-Exposes `list_models`, `route_preview`, `ask_model`, and `compare_models` (`2..4` parallel models):
-- **Streamable HTTP**: `POST http://localhost:4000/mcp` (header `Authorization: Bearer <token>`)
-- **Stdio (`backend/src/mcp/stdio.ts`)**: `cd backend && npm run mcp` (logs redirected to `stderr`)
-
-### 4. Cursor / Cline / Continue / OpenCode
-Point any OpenAI-compatible agent to `http://localhost:4000/v1` with model `auto`, `auto:coding`, `auto:private`, or `chain:<name>` (copy-ready snippets available inside Settings -> **Coding Agent Setup Guide**).
-
----
-
-## Quick Start & Verification Commands
-
-1. Copy `.env.example` to `.env`, set a strong `ENCRYPTION_KEY`, and add provider keys (or manage them in **Settings** UI on `http://localhost:3000`).
-2. Start Redis, Gateway (`4000`), and Console UI (`3000`):
-   ```bash
-   docker compose up --build -d
-   ```
+## Installation
 
 ```bash
-# Backend strict TypeScript build & full Vitest suite
-cd backend && npm run build && npm test
+# Clone the repository
+git clone https://github.com/your-username/REAP-Competitive-Intel.git
+cd REAP-Competitive-Intel
 
-# Frontend TypeScript check & production bundle
-cd frontend && npm run build
-
-# Validate Docker Compose orchestration config
-docker compose config -q
+# Install dependencies
+pip3 install -r requirements.txt
 ```
+
+## Setup
+
+Set your GitHub API token (optional but recommended for higher rate limits):
+
+```bash
+export GITHUB_API_TOKEN=your_github_personal_token
+```
+
+## Usage
+
+### Basic run (uses cache if available)
+
+```bash
+python3 -m src.cli.main
+```
+
+### Fetch fresh data (bypass cache)
+
+```bash
+python3 -m src.cli.main --no-cache
+```
+
+### Custom output and topic
+
+```bash
+python3 -m src.cli.main --output my_report.md --topic free-llm-api
+```
+
+### Expected output
+
+The tool generates a markdown report containing:
+
+- Comparison table of all competitors
+- Alerts for notable changes
+- Suggested follow-up monitoring actions
+- Source citations for all data points
+
+## Architecture
+
+### Project Structure
+
+```
+src/
+├── models/         # Data models (Competitor, Provider, API, Alert, FollowUp)
+├── services/       # Business logic (GitHub client, Analyzer, Report)
+├── cli/            # Command-line interface
+└── utils/          # Utilities (SQLite cache)
+```
+
+### Data Flow
+
+1. **Cache check**: Load competitors from SQLite cache (if not bypassed)
+2. **GitHub API**: Fetch repos from `free-llm-api` topic with rate limit handling
+3. **Model creation**: Populate Competitor/Provider/API entities
+4. **Analysis**: Generate comparison table, alerts, and follow-ups
+5. **Report**: Output markdown with source citations
+
+### Rate Limit Handling
+
+- Respects GitHub `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers
+- Exponential backoff on 403 responses (2s, 4s, 8s...)
+- User-Agent set to `REAP-Competitive-Intel`
+
+### Caching
+
+- SQLite database at `data/cache/competitors.db`
+- 1-hour TTL for cached data
+- `save_competitor()`, `load_all_competitors()`, `clear_cache()` utilities
+
+## Design Decisions
+
+### Scope
+
+Competitor discovery includes:
+- GitHub `free-llm-api` topic
+- Curated lists (awesome-free-llm-apis, etc.)
+- Direct provider sites
+
+### Error Handling
+
+- Log errors and skip failed competitors
+- Continue with partial results
+- Never crash on individual repo fetch failures
+
+### Constitution (REAP LLM Gateway compliance)
+
+- Free-tier-only routing
+- Atomic quota integrity
+- Secret hygiene (no token logging)
+- Multi-protocol support (GitHub public API)
+- Contract-first verification
+
+## Development
+
+### Prerequisites
+
+- Python 3.11+
+- Git installed
+
+### Running Tests
+
+```bash
+# Run all tests
+pytest
+
+# With coverage
+pytest --cov=src
+```
+
+### Adding New Features
+
+1. Add model to `src/models/` following existing patterns
+2. Add service logic to `src/services/`
+3. Update CLI in `src/cli/main.py`
+4. Update cache in `src/utils/cache.py`
+5. Run `python3 -m src.cli.main` to verify
+
+## Output Example
+
+The generated report includes:
+
+- **Comparison Table**: Platform, Providers, APIs, Key Differentiator, Last Updated
+- **Alerts**: Most popular competitor, recently updated competitors
+- **Follow-Ups**: Monitor each competitor for new models/pricing, check for provider onboarding
+- **Sources**: GitHub URLs for all discovered competitors
+
+## License
+
+MIT License - feel free to use and modify for your own competitive intelligence needs.
