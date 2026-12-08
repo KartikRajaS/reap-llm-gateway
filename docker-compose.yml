@@ -1,0 +1,95 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: reap-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6378:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  reap-gateway:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: reap-gateway
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+    environment:
+      PORT: 4000
+      NODE_ENV: ${NODE_ENV:-production}
+      REDIS_URL: redis://redis:6379
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-reap-default-dev-encryption-key-change-me}
+      GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      LOG_RETENTION_MAX: ${LOG_RETENTION_MAX:-5000}
+      LOG_REDACT_SECRETS: ${LOG_REDACT_SECRETS:-true}
+      AUDIT_BODY_MODE: ${AUDIT_BODY_MODE:-redacted}
+      MAX_FAILOVER_HOPS: ${MAX_FAILOVER_HOPS:-6}
+      FIRST_TOKEN_TIMEOUT_MS: ${FIRST_TOKEN_TIMEOUT_MS:-15000}
+      HEDGING_ENABLED: ${HEDGING_ENABLED:-true}
+      HEDGE_MAX_BYTES: ${HEDGE_MAX_BYTES:-65536}
+      WAIT_ON_COOLDOWN: ${WAIT_ON_COOLDOWN:-true}
+      MAX_COOLDOWN_WAIT_MS: ${MAX_COOLDOWN_WAIT_MS:-15000}
+      MAX_RETIRED_SKIPS: ${MAX_RETIRED_SKIPS:-10}
+      MAX_GLOBAL_CONCURRENCY: ${MAX_GLOBAL_CONCURRENCY:-16}
+      MAX_CONCURRENT_PER_KEY: ${MAX_CONCURRENT_PER_KEY:-2}
+      ADMISSION_QUEUE_WAIT_MS: ${ADMISSION_QUEUE_WAIT_MS:-15000}
+      FREE_ONLY_GUARD: ${FREE_ONLY_GUARD:-true}
+      KEYLESS_OPT_IN: ${KEYLESS_OPT_IN:-false}
+      RESPONSE_CACHE_TTL_SEC: ${RESPONSE_CACHE_TTL_SEC:-0}
+      MCP_ENABLED: ${MCP_ENABLED:-true}
+      GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
+      MISTRAL_API_KEYS: ${MISTRAL_API_KEYS:-}
+      CODESTRAL_API_KEYS: ${CODESTRAL_API_KEYS:-}
+      GROQ_API_KEYS: ${GROQ_API_KEYS:-}
+      NVIDIA_NIM_API_KEYS: ${NVIDIA_NIM_API_KEYS:-}
+      OPENROUTER_API_KEYS: ${OPENROUTER_API_KEYS:-}
+      BAZAARLINK_API_KEYS: ${BAZAARLINK_API_KEYS:-}
+      SAMBANOVA_API_KEYS: ${SAMBANOVA_API_KEYS:-}
+      ZAI_API_KEYS: ${ZAI_API_KEYS:-}
+      HF_API_TOKENS: ${HF_API_TOKENS:-}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_API_TOKENS: ${CLOUDFLARE_API_TOKENS:-}
+      XAI_API_KEYS: ${XAI_API_KEYS:-}
+      CEREBRAS_API_KEYS: ${CEREBRAS_API_KEYS:-}
+      COHERE_API_KEYS: ${COHERE_API_KEYS:-}
+      OLLAMA_ENABLED: ${OLLAMA_ENABLED:-false}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      LM_STUDIO_ENABLED: ${LM_STUDIO_ENABLED:-false}
+      LM_STUDIO_BASE_URL: ${LM_STUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
+      LLAMA_CPP_ENABLED: ${LLAMA_CPP_ENABLED:-false}
+      LLAMA_CPP_BASE_URL: ${LLAMA_CPP_BASE_URL:-http://host.docker.internal:8080/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  reap-ui:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: reap-ui
+    depends_on:
+      reap-gateway:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+    driver: local

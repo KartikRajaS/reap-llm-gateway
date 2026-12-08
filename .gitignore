@@ -1,0 +1,42 @@
+# Skills, Agents & Spec Artifacts
+.agents/
+.opencode/
+.config/
+.specify/
+skills-lock.json
+opencode.json
+specs/
+convergence_findings.md
+
+# Local Data & Cache
+data/
+
+# Node.js / TypeScript
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.coverage
+
+# Environment & Logs
+.env
+.env.*
+!.env.example
+*.log
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+.github/skills/*
+.github/copilot-instructions/playwright-e2e/SKILL.md
