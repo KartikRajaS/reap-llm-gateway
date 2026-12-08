@@ -161,3 +161,11 @@ The generated report includes:
 ## License
 
 MIT License - feel free to use and modify for your own competitive intelligence needs.
+
+## Screenshots
+
+### Dashboard
+![Dashboard](dashboard.png)
+
+### Settings
+![Settings](settings.png)
