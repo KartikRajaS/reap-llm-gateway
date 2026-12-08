@@ -34,6 +34,36 @@ function migrateSettingsWithDefaults(
 }
 
 export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
+  const now = Date.now();
+  const maxSaneExpiryMs = now + 2 * 86_400_000;
+  const [rawQuarantines, rawHealths] = await Promise.all([
+    store.getAllQuarantines(),
+    store.getAllRouteHealth(),
+  ]);
+  for (const q of rawQuarantines) {
+    if (q.expiresAtEpochMs > maxSaneExpiryMs) {
+      await store.clearQuarantine(q.key);
+    }
+  }
+  for (const h of rawHealths) {
+    if (h.state !== 'CLOSED' && h.expiresAtEpochMs > maxSaneExpiryMs) {
+      await store.saveRouteHealth(
+        {
+          ...h,
+          state: 'CLOSED',
+          consecutiveFailures: 0,
+          expiresAtEpochMs: 0,
+          halfOpenLeaseExpiresAt: null,
+        },
+        86400,
+      );
+    }
+  }
+  const activeQuarantines = await store.getAllQuarantines();
+  const quarantinedModelKeys = new Set(
+    activeQuarantines.filter((q) => q.status === 'QUARANTINED').map((q) => q.key),
+  );
+
   const seedProviders = getSeedProviders({
     cloudflareAccountId: env.cloudflareAccountId,
     ollamaEnabled: env.ollamaEnabled,
@@ -87,7 +117,9 @@ export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
     await store.saveModels(models);
   } else {
     const existingKeys = new Set(models.map((m) => `${m.providerId}:${m.id}`));
-    const upgradedModels = models.map((m) => {
+    const upgradedModels = models
+      .filter((m) => !quarantinedModelKeys.has(`model:${m.providerId}:${m.id}`))
+      .map((m) => {
       const normalized = normalizeCatalogModelDefaults(m, providerTierMap.get(m.providerId));
       const seed = seedModelMap.get(`${normalized.providerId}:${normalized.id}`);
       const prov = providerMap.get(normalized.providerId);
@@ -108,9 +140,12 @@ export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
       }
       return normalized;
     });
-    let changed = JSON.stringify(upgradedModels) !== JSON.stringify(models);
+    let changed = upgradedModels.length !== models.length || JSON.stringify(upgradedModels) !== JSON.stringify(models);
     for (const sm of seedModels) {
-      if (!existingKeys.has(`${sm.providerId}:${sm.id}`)) {
+      if (
+        !existingKeys.has(`${sm.providerId}:${sm.id}`) &&
+        !quarantinedModelKeys.has(`model:${sm.providerId}:${sm.id}`)
+      ) {
         upgradedModels.push(sm);
         changed = true;
       }

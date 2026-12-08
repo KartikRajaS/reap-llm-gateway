@@ -287,8 +287,8 @@ export const RoutingConfigPanel: React.FC<Props> = ({
 
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 p-3 cursor-pointer">
               <div>
-                <div className="text-xs font-medium text-slate-100">Hybrid Mini-LLM Classifier</div>
-                <div className="text-[11px] text-slate-400">Uses fastest local/free classifier; falls back cleanly to heuristics.</div>
+                <div className="text-xs font-medium text-slate-100">Auto Decision-Maker LLM (Hybrid)</div>
+                <div className="text-[11px] text-slate-400">Uses cheapest local/LOW-tier high-availability model to route `auto` by severity; falls back to deterministic heuristics.</div>
               </div>
               <input type="checkbox" checked={hybridEnabled} onChange={(e) => setHybridEnabled(e.target.checked)} className="h-4 w-4 accent-sky-500" />
             </label>

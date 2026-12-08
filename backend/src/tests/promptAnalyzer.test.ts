@@ -158,51 +158,129 @@ diff --git a/src/runner.ts b/src/runner.ts
     expect(res.severity).toBe('CRITICAL');
   });
 
-  it('applies all auto:* profile hints cleanly (coding, smart, fast, long, vision, reasoning, private, spread)', async () => {
-    const store = new MemoryCacheyStore();
-    await store.saveProviders(getSeedProviders({}));
-    await store.saveModels(getSeedModels());
-    const quota = new QuotaService(store);
-    const cb = new CircuitBreakerService(store);
-    const analyzer = new PromptAnalyzerService(store, quota, cb);
+  it('dynamically selects internal strategy (fast, coding, smart, reasoning, long, vision) from prompt & request signals under single auto selector', async () => {
+    const localStore = new MemoryCacheyStore();
+    await localStore.saveProviders(getSeedProviders({}));
+    await localStore.saveModels(getSeedModels());
+    const quota = new QuotaService(localStore);
+    const cb = new CircuitBreakerService(localStore);
+    const localAnalyzer = new PromptAnalyzerService(localStore, quota, cb);
 
-    const baseMsg = [{ role: 'user' as const, content: 'hello' }];
-
-    const coding = analyzer.analyzeHeuristic(baseMsg, 'auto:coding');
-    expect(coding.severity).toBe('HIGH');
-    expect(coding.taskType).toBe('coding_task');
-    expect(coding.weight).toBeGreaterThanOrEqual(7);
-
-    const smart = analyzer.analyzeHeuristic(baseMsg, 'auto:smart');
-    expect(smart.severity).toBe('CRITICAL');
-    expect(smart.taskType).toBe('smart_orchestration');
-    expect(smart.weight).toBeGreaterThanOrEqual(9);
-
-    const reasoning = analyzer.analyzeHeuristic(baseMsg, 'auto:reasoning');
-    expect(reasoning.severity).toBe('CRITICAL');
-    expect(reasoning.taskType).toBe('deep_reasoning');
-    expect(reasoning.weight).toBeGreaterThanOrEqual(9);
-
-    const fast = analyzer.analyzeHeuristic(
-      [{ role: 'user', content: 'Refactor microservices distributed architecture and security audit' }],
-      'auto:fast',
-    );
+    const fast = localAnalyzer.analyzeHeuristic([
+      { role: 'user', content: 'Fix typo in this comment: hello world' },
+    ]);
     expect(fast.severity).toBe('LOW');
-    expect(fast.taskType).toBe('fast_inference');
+    expect(fast.selectedStrategy).toBe('fast');
     expect(fast.weight).toBeLessThanOrEqual(3);
 
-    const longCtx = analyzer.analyzeHeuristic(baseMsg, 'auto:long');
-    expect(['MEDIUM', 'HIGH', 'CRITICAL']).toContain(longCtx.severity);
-    expect(longCtx.taskType).toBe('long_context');
+    const coding = localAnalyzer.analyzeHeuristic(
+      [{ role: 'user', content: 'Implement a TypeScript parser and unit test for SQL query tokens' }],
+      { hasTools: true },
+    );
+    expect(['MEDIUM', 'HIGH']).toContain(coding.severity);
+    expect(coding.selectedStrategy).toBe('coding');
 
-    const vision = analyzer.analyzeHeuristic(baseMsg, 'auto:vision');
-    expect(vision.taskType).toBe('multimodal_vision');
+    const smart = localAnalyzer.analyzeHeuristic([
+      {
+        role: 'user',
+        content:
+          'Perform a distributed system architecture and security audit for auth bypass and race condition vulnerabilities across our database migration pipeline.',
+      },
+    ]);
+    expect(smart.severity).toBe('CRITICAL');
+    expect(smart.selectedStrategy).toBe('smart');
+    expect(smart.weight).toBeGreaterThanOrEqual(9);
 
-    const priv = analyzer.analyzeHeuristic(baseMsg, 'auto:private');
-    expect(priv.reason).toContain('auto:private');
+    const reasoning = localAnalyzer.analyzeHeuristic(
+      [{ role: 'user', content: 'Prove this mathematical theorem step by step and derive invariants.' }],
+      { reasoningEffort: 'high' },
+    );
+    expect(['HIGH', 'CRITICAL']).toContain(reasoning.severity);
+    expect(reasoning.selectedStrategy).toBe('reasoning');
 
-    const spread = analyzer.analyzeHeuristic(baseMsg, 'auto:spread');
-    expect(spread.reason).toContain('auto:spread');
+    const longCtx = localAnalyzer.analyzeHeuristic(
+      [{ role: 'user', content: 'Summarize this huge log' }],
+      { estimatedTokens: 70000 },
+    );
+    expect(['HIGH', 'CRITICAL']).toContain(longCtx.severity);
+    expect(longCtx.selectedStrategy).toBe('long');
+
+    const vision = localAnalyzer.analyzeHeuristic([
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Describe chart' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+        ],
+      },
+    ]);
+    expect(vision.selectedStrategy).toBe('vision');
+  });
+
+  it('prefers cheaper and highest-availability classifier models as Stage 2 decision maker', async () => {
+    const localStore = new MemoryCacheyStore();
+    const providers = getSeedProviders({});
+    for (const p of providers) {
+      p.enabled = ['google_gemini', 'groq', 'cerebras'].includes(p.id);
+    }
+    await localStore.saveProviders(providers);
+    await localStore.saveModels(getSeedModels());
+    await localStore.saveGatewaySettings(
+      getDefaultGatewaySettings({
+        gatewayApiKeys: [],
+        redactSecretsInLogs: true,
+        logRetentionMax: 100,
+        maxFailoverHops: 4,
+      }),
+    );
+    await localStore.saveApiKeys([
+      {
+        id: 'gem-med',
+        providerId: 'google_gemini',
+        alias: 'gem-med',
+        encryptedKey: encryptSecret('AIza_med_key'),
+        maskedPreview: maskApiKey('AIza_med_key'),
+        status: 'ACTIVE',
+        ignored: false,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 'cer-low',
+        providerId: 'cerebras',
+        alias: 'cer-low',
+        encryptedKey: encryptSecret('csk_low_key'),
+        maskedPreview: maskApiKey('csk_low_key'),
+        status: 'ACTIVE',
+        ignored: false,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+
+    const quota = new QuotaService(localStore);
+    const cb = new CircuitBreakerService(localStore);
+    const localAnalyzer = new PromptAnalyzerService(localStore, quota, cb);
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content:
+                  '{"severity":"HIGH","priority":8,"taskType":"coding_task","weight":8,"selectedStrategy":"coding","reason":"code refactor task"}',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    // Cerebras llama3.1-8b (LOW tier, 14400 RPD) MUST win over Gemini 3.1 Flash Lite (MEDIUM tier, 500 RPD)
+    const decision = await localAnalyzer.analyze([{ role: 'user', content: 'Refactor auth module' }]);
+    expect(decision.stage).toBe('mini_llm');
+    expect(decision.classifierModel).toBe('cerebras/llama3.1-8b');
+    expect(decision.selectedStrategy).toBe('coding');
   });
 
   it('prefers local classifier runtimes when enabled and respects requirePrivacy exclusions', async () => {
@@ -270,7 +348,7 @@ diff --git a/src/runner.ts b/src/runner.ts
     calledUrls.length = 0;
     const privRes = await analyzer.analyze(
       [{ role: 'user', content: 'Confidential company snippet' }],
-      { profileHint: 'auto:private', requirePrivacy: true },
+      { requirePrivacy: true },
     );
     expect(privRes.stage).toBe('heuristic');
     expect(calledUrls).toHaveLength(0);

@@ -103,7 +103,7 @@ describe('Token normalization, OpenRouter ZDR gating & retired NIM model', () =>
     expect(retired?.deprecated).toBe(true);
   });
 
-  it('only forces OpenRouter ZDR when privacy is explicitly required (auto:private)', async () => {
+  it('only forces OpenRouter ZDR when privacy is explicitly required (requirePrivacy)', async () => {
     const store = new MemoryCacheyStore();
     const providers = getSeedProviders({}).map((p) => ({
       ...p,
@@ -160,7 +160,7 @@ describe('Token normalization, OpenRouter ZDR gating & retired NIM model', () =>
 
     await router.routeChatCompletion({
       request: {
-        model: 'auto:coding',
+        model: 'auto',
         messages: [{ role: 'user', content: 'write code' }],
         max_completion_tokens: 512,
       },
@@ -170,8 +170,9 @@ describe('Token normalization, OpenRouter ZDR gating & retired NIM model', () =>
     expect(seenBodies[0].max_completion_tokens).toBeUndefined();
 
     await router.routeChatCompletion({
+      requirePrivacy: true,
       request: {
-        model: 'auto:private',
+        model: 'auto',
         messages: [{ role: 'user', content: 'private prompt' }],
       },
     });

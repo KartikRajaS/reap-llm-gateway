@@ -116,7 +116,7 @@ describe('ContextTrimmerService, Routing Profiles, Privacy Guard & Named Combos 
     expect(out).toContain('at Runner.exec (/app/src/runner.ts:42:11)');
   });
 
-  it('enforces freeOnlyGuard and auto:private filtering (blocking trainsOnPrompts: true providers)', async () => {
+  it('enforces freeOnlyGuard and requirePrivacy filtering under single auto selector (blocking trainsOnPrompts: true providers)', async () => {
     const models = (await store.getModels())!;
     models.push({
       id: 'paid/gpt-5',
@@ -138,7 +138,7 @@ describe('ContextTrimmerService, Routing Profiles, Privacy Guard & Named Combos 
     });
     expect(paidRes.ok).toBe(false);
 
-    // auto:private MUST skip google_gemini (trainsOnPrompts: true) and route to groq (trainsOnPrompts: false)
+    // requirePrivacy=true with model=auto MUST skip google_gemini (trainsOnPrompts: true) and route to groq/nim (trainsOnPrompts: false)
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'private ok' } }] }),
@@ -146,8 +146,9 @@ describe('ContextTrimmerService, Routing Profiles, Privacy Guard & Named Combos 
       ),
     );
     const privRes = await router.routeChatCompletion({
+      requirePrivacy: true,
       request: {
-        model: 'auto:private',
+        model: 'auto',
         messages: [{ role: 'user', content: 'Analyze confidential architectural trade secret.' }],
       },
     });
@@ -158,7 +159,7 @@ describe('ContextTrimmerService, Routing Profiles, Privacy Guard & Named Combos 
     }
   });
 
-  it('selects auto:vision, auto:reasoning, auto:coding, auto:fast, auto:long, and auto:spread cleanly', async () => {
+  it('dynamically routes vision, reasoning, coding, fast, long, and spread requests through single auto selector', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       new Response(
         JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'routed ok' } }] }),
@@ -167,38 +168,78 @@ describe('ContextTrimmerService, Routing Profiles, Privacy Guard & Named Combos 
     );
 
     const visionRes = await router.routeChatCompletion({
-      request: { model: 'auto:vision', messages: [{ role: 'user', content: 'describe chart' }] },
+      request: {
+        model: 'auto',
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'describe chart' },
+              { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+            ],
+          },
+        ],
+      },
     });
     expect(visionRes.ok).toBe(true);
-    if (visionRes.ok) expect(visionRes.model.capabilities?.vision).toBe(true);
+    if (visionRes.ok) {
+      expect(visionRes.analysis.selectedStrategy).toBe('vision');
+      expect(visionRes.model.capabilities?.vision).toBe(true);
+    }
 
     const reasonRes = await router.routeChatCompletion({
-      request: { model: 'auto:reasoning', messages: [{ role: 'user', content: 'prove theorem' }] },
+      request: {
+        model: 'auto',
+        reasoning_effort: 'high',
+        messages: [{ role: 'user', content: 'prove theorem step by step' }],
+      },
     });
     expect(reasonRes.ok).toBe(true);
-    if (reasonRes.ok) expect(reasonRes.model.capabilities?.reasoning).toBe(true);
+    if (reasonRes.ok) {
+      expect(reasonRes.analysis.selectedStrategy).toBe('reasoning');
+      expect(reasonRes.model.capabilities?.reasoning).toBe(true);
+    }
 
     const codingRes = await router.routeChatCompletion({
-      request: { model: 'auto:coding', messages: [{ role: 'user', content: 'write rust parser' }] },
+      request: {
+        model: 'auto',
+        messages: [{ role: 'user', content: 'Implement a Rust parser and unit test for CLI flags' }],
+      },
     });
     expect(codingRes.ok).toBe(true);
-    if (codingRes.ok) expect(codingRes.model.codingOptimized || codingRes.model.tier === 'HIGH' || codingRes.model.tier === 'CRITICAL').toBeTruthy();
+    if (codingRes.ok) {
+      expect(codingRes.analysis.selectedStrategy).toBe('coding');
+      expect(
+        codingRes.model.codingOptimized ||
+          codingRes.model.tier === 'HIGH' ||
+          codingRes.model.tier === 'CRITICAL',
+      ).toBeTruthy();
+    }
 
     const fastRes = await router.routeChatCompletion({
-      request: { model: 'auto:fast', messages: [{ role: 'user', content: 'format json' }] },
+      request: { model: 'auto', messages: [{ role: 'user', content: 'Fix typo: hello world' }] },
     });
     expect(fastRes.ok).toBe(true);
+    if (fastRes.ok) expect(fastRes.analysis.selectedStrategy).toBe('fast');
 
     const longRes = await router.routeChatCompletion({
-      request: { model: 'auto:long', messages: [{ role: 'user', content: 'summarize book' }] },
+      request: {
+        model: 'auto',
+        messages: [{ role: 'user', content: 'Summarize book '.repeat(20000) }],
+      },
     });
     expect(longRes.ok).toBe(true);
-    if (longRes.ok) expect(longRes.model.contextWindow).toBeGreaterThanOrEqual(131072);
+    if (longRes.ok) {
+      expect(longRes.analysis.selectedStrategy).toBe('long');
+      expect(longRes.model.contextWindow).toBeGreaterThanOrEqual(131072);
+    }
 
     const spreadProviders = new Set<string>();
     for (let i = 0; i < 3; i++) {
       const sRes = await router.routeChatCompletion({
-        request: { model: 'auto:spread', messages: [{ role: 'user', content: `spread call ${i}` }] },
+        spreadSession: true,
+        sessionKey: 'sticky-ignored-when-spread',
+        request: { model: 'auto', messages: [{ role: 'user', content: `spread call ${i}` }] },
       });
       if (sRes.ok) spreadProviders.add(sRes.provider.id);
     }

@@ -15,7 +15,7 @@ const SNIPPETS: Array<{ id: string; label: string; endpoint: string; code: (toke
     code: (token) => `# ~/.zshrc or launch environment for Claude Code
 export ANTHROPIC_BASE_URL="http://localhost:4000"
 export ANTHROPIC_AUTH_TOKEN="${token}"
-export ANTHROPIC_MODEL="auto:coding"
+export ANTHROPIC_MODEL="auto"
 export CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1
 claude`,
   },
@@ -24,7 +24,7 @@ claude`,
     label: 'Codex CLI',
     endpoint: 'http://localhost:4000/v1/responses',
     code: (token) => `# ~/.codex/config.toml
-model = "auto:coding"
+model = "auto"
 model_provider = "reap"
 
 [model_providers.reap]
@@ -42,7 +42,7 @@ env_key = "REAP_API_KEY"
     code: (token) => `// Cursor -> Settings -> Models -> OpenAI API Key & Override OpenAI Base URL
 // OpenAI Base URL: http://localhost:4000/v1
 // OpenAI API Key: ${token}
-// Custom Model IDs: auto, auto:coding, auto:smart, auto:private`,
+// Custom Model ID: auto (automatically selects fast/coding/smart/reasoning/long/vision by severity)`,
   },
   {
     id: 'cline',
@@ -53,7 +53,7 @@ env_key = "REAP_API_KEY"
   "apiProvider": "openai",
   "openAiBaseUrl": "http://localhost:4000/v1",
   "openAiApiKey": "${token}",
-  "openAiModelId": "auto:coding"
+  "openAiModelId": "auto"
 }`,
   },
   {
@@ -62,9 +62,9 @@ env_key = "REAP_API_KEY"
     endpoint: 'http://localhost:4000/v1/chat/completions',
     code: (token) => `# ~/.continue/config.yaml
 models:
-  - name: REAP Auto Coding
+  - name: REAP Auto Router
     provider: openai
-    model: auto:coding
+    model: auto
     apiBase: http://localhost:4000/v1
     apiKey: ${token}
     requestOptions:
@@ -77,19 +77,22 @@ models:
     endpoint: 'http://localhost:4000/v1',
     code: (token) => `// ~/.config/opencode/opencode.json
 {
+  "$schema": "https://opencode.ai/config.json",
   "provider": {
-    "reap": {
+    "local-router": {
       "npm": "@ai-sdk/openai-compatible",
+      "name": "REAP LLM Gateway (Local Inference Router)",
       "options": {
         "baseURL": "http://localhost:4000/v1",
         "apiKey": "${token}"
       },
       "models": {
-        "auto:coding": { "name": "REAP Free Coding Router" },
-        "auto:private": { "name": "REAP Zero-Train Private Router" }
+        "auto": { "name": "Auto Router" }
       }
     }
-  }
+  },
+  "model": "local-router/auto",
+  "small_model": "local-router/auto"
 }`,
   },
   {
@@ -210,8 +213,8 @@ export const AgentSetupModal: React.FC<Props> = ({
         <div className="p-5">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs text-slate-400">
-              Endpoint: <code className="font-mono text-sky-300">{current.endpoint}</code> · Model:{' '}
-              <code className="font-mono text-emerald-300">auto:coding</code>
+              Endpoint: <code className="font-mono text-sky-300">{current.endpoint}</code> · Selector:{' '}
+              <code className="font-mono text-emerald-300">auto</code>
             </span>
             <button
               type="button"

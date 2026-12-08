@@ -293,8 +293,9 @@ export function mergeDiscoveredModels(params: {
   provider: ProviderConfig;
   discovered: DiscoveredModel[];
   existingModels: CatalogModelConfig[];
+  quarantinedKeys?: Set<string>;
 }): CatalogModelConfig[] {
-  const { provider, discovered, existingModels } = params;
+  const { provider, discovered, existingModels, quarantinedKeys } = params;
   const existingMap = new Map<string, CatalogModelConfig>();
   for (const m of existingModels) {
     if (m.providerId === provider.id) {
@@ -307,6 +308,7 @@ export function mergeDiscoveredModels(params: {
 
   for (const item of discovered) {
     if (!isStrictlyFreeModel(provider, item)) continue;
+    if (quarantinedKeys?.has(`model:${provider.id}:${item.id}`)) continue;
     seenIds.add(item.id);
     const existing = existingMap.get(item.id);
     const discoveredCaps = extractDiscoveredCapabilities(item);

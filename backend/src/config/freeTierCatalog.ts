@@ -31,6 +31,14 @@ export type AuthMode = 'api_key' | 'keyless' | 'local';
 export type CostTier = 'free_permanent' | 'free_keyless' | 'trial_credit' | 'local' | 'paid';
 export type CircuitStatusState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 export type BazaarLinkAccountTier = 'free_no_credit' | 'free_with_credit';
+export type AutoRoutingStrategy =
+  | 'fast'
+  | 'coding'
+  | 'smart'
+  | 'reasoning'
+  | 'long'
+  | 'vision'
+  | 'general';
 
 export interface ModelLimits {
   rpm: number | null;
@@ -264,6 +272,7 @@ export interface PromptAnalysisResult {
   priority: number;
   taskType: string;
   weight: number;
+  selectedStrategy?: AutoRoutingStrategy;
   reason: string;
   stage: 'heuristic' | 'mini_llm' | 'heuristic_fallback';
   classifierModel?: string;
@@ -1509,10 +1518,11 @@ export function getDefaultGatewaySettings(envOpts: {
       maxPreviewChars: 1500,
       preferredClassifierModels: [
         'openai/gpt-oss-20b',
-        'gemma-3-12b-it',
+        '@cf/meta/llama-3.1-8b-instruct',
+        'llama3.1-8b',
+        'gemini-3.5-flash-lite',
         'gemini-3.1-flash-lite',
         'ministral-3b-latest',
-        'gemma-3-27b-it',
         'mistral-nemo',
         'llama3.2:3b',
       ],

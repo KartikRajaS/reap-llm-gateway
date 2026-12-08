@@ -1,4 +1,5 @@
 import { CircuitState, ProviderConfig, RouteHealthState } from '../config/freeTierCatalog';
+import { parseDurationToSeconds } from '../providers/openaiCompatible.adapter';
 import { RateLimitHeaders } from '../providers/provider.interface';
 import { ICacheyStore } from '../storage/cachey.interface';
 import { AuditLoggerService } from './auditLogger.service';
@@ -452,7 +453,7 @@ export class CircuitBreakerService {
 
     // Paid/insufficient balance on a specific model (e.g. Z.AI code 1113 on glm-5.3-flash) -> remove model immediately
     if (
-      (statusCode === 400 || statusCode === 402 || statusCode === 403) &&
+      (statusCode === 400 || statusCode === 402 || statusCode === 403 || statusCode === 429) &&
       /"code"\s*:\s*"?1113"?|insufficient balance|no resource package/i.test(error) &&
       provider.id === 'zai_glm'
     ) {
@@ -511,10 +512,10 @@ export class CircuitBreakerService {
       return 'RETIRED_MODEL';
     }
 
-    // 400 / 404 capability mismatch (e.g. "No endpoints found that support tool use") -> 15m capability quarantine
+    // 400 / 404 capability mismatch (e.g. "No endpoints found that support tool use" or "Function calling is not enabled") -> 15m capability quarantine
     const isToolCapabilityMismatch =
       (statusCode === 400 || statusCode === 404) &&
-      /support tool use|does not support tools|tool[_\s]?use is not supported|tools? (?:are |is )?not supported/i.test(
+      /support tool use|does not support tools|tool[_\s]?use is not supported|tools? (?:are |is )?not supported|function calling is not enabled|function calling is not supported|requires a non-empty 'tools' array/i.test(
         error,
       );
     if (isToolCapabilityMismatch) {
@@ -632,26 +633,56 @@ export class CircuitBreakerService {
     // 429 or 413 TPM rate-limit -> Cooldown using headers or daily limit detection
     if (statusCode === 429 || is413TpmRateLimit) {
       const lowerErr = error.toLowerCase();
-      const isPerMinute = /tpm|tokens per minute|rpm|requests per minute/i.test(lowerErr);
+      const isPerMinute =
+        /free-models-per-min|per_minute|per-min|tpm|tokens per minute|rpm|requests per minute/i.test(
+          lowerErr,
+        );
       const isDailyLimit =
         !isPerMinute &&
-        (lowerErr.includes('daily') ||
+        (lowerErr.includes('free-models-per-day') ||
+          lowerErr.includes('daily') ||
           lowerErr.includes('per day') ||
+          lowerErr.includes('per-day') ||
           lowerErr.includes('rpd') ||
           lowerErr.includes('tpd'));
+
+      const bodyResetMatch = error.match(/"X-RateLimit-Reset"\s*:\s*"?(\d+)"?/i);
+      const bodyRetryMatch = error.match(/retry[- ]after\s*[:=]?\s*(\d+)\s*s?/i);
+      const bodyResetSeconds = bodyResetMatch
+        ? parseDurationToSeconds(bodyResetMatch[1])
+        : bodyRetryMatch
+          ? Number(bodyRetryMatch[1])
+          : null;
 
       let ttlSeconds =
         rateLimits.retryAfterSeconds ??
         rateLimits.rpmResetSeconds ??
         rateLimits.tpmResetSeconds ??
         rateLimits.rpdResetSeconds ??
+        bodyResetSeconds ??
         60;
 
-      if (isDailyLimit && !rateLimits.retryAfterSeconds && !rateLimits.rpdResetSeconds) {
+      if (isDailyLimit) {
         const nextDailyMs = getNextDailyResetEpochMs(provider.resetTimezone, nowMs);
-        ttlSeconds = Math.max(60, Math.ceil((nextDailyMs - nowMs) / 1000));
+        const dailySec = Math.max(60, Math.ceil((nextDailyMs - nowMs) / 1000));
+        if (!rateLimits.retryAfterSeconds && !rateLimits.rpdResetSeconds) {
+          ttlSeconds = dailySec;
+        }
       }
-      ttlSeconds = Math.max(2, ttlSeconds);
+      if (isPerMinute) {
+        ttlSeconds = Math.max(5, Math.min(120, ttlSeconds));
+      } else {
+        ttlSeconds = Math.max(2, Math.min(86400, ttlSeconds));
+      }
+
+      if (provider.id === 'openrouter' && /add 10 credits to unlock 1000/i.test(lowerErr)) {
+        const keys = await this.store.getApiKeys();
+        const keyIdx = keys.findIndex((k) => k.id === keyId);
+        if (keyIdx !== -1 && (keys[keyIdx].rpdLimitOverride === undefined || keys[keyIdx].rpdLimitOverride === null)) {
+          keys[keyIdx] = { ...keys[keyIdx], rpdLimitOverride: 50 };
+          await this.store.saveApiKeys(keys);
+        }
+      }
 
       const isOpenRouterAccount429 =
         provider.id === 'openrouter' &&
@@ -678,7 +709,7 @@ export class CircuitBreakerService {
         expiresAt: new Date(expiresAtEpochMs).toISOString(),
         expiresAtEpochMs,
       };
-      await Promise.all([
+      const tasks: Array<Promise<unknown>> = [
         this.store.setQuarantine(state, ttlSeconds),
         this.markRouteOpen({
           scope: qKey,
@@ -686,8 +717,11 @@ export class CircuitBreakerService {
           ttlSeconds,
           leaseGeneration: leaseFor(qKey),
         }),
-        this.store.incrementDailyMetric('quarantines', 1),
-      ]);
+      ];
+      if (isDailyLimit) {
+        tasks.push(this.store.incrementDailyMetric('quarantines', 1));
+      }
+      await Promise.all(tasks);
       return `COOLDOWN_${ttlSeconds}S`;
     }
 
@@ -715,7 +749,7 @@ export class CircuitBreakerService {
       params.failureClass ??
       (statusCode === 504 ? 'timeout' : statusCode === 503 ? 'availability' : 'transport');
 
-    await Promise.all([
+    const backoffTasks: Array<Promise<unknown>> = [
       this.store.setQuarantine(state, ttlSeconds),
       this.markRouteOpen({
         scope: backoffKey,
@@ -723,8 +757,11 @@ export class CircuitBreakerService {
         ttlSeconds,
         leaseGeneration: leaseFor(backoffKey),
       }),
-      this.store.incrementDailyMetric('quarantines', 1),
-    ]);
+    ];
+    if (ttlSeconds >= 300) {
+      backoffTasks.push(this.store.incrementDailyMetric('quarantines', 1));
+    }
+    await Promise.all(backoffTasks);
 
     if (ttlSeconds >= 900) {
       void this.auditLogger.sendWebhookAlert({

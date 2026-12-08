@@ -29,6 +29,14 @@ export type CostTier = 'free_permanent' | 'free_keyless' | 'trial_credit' | 'loc
 export type AuditBodyMode = 'full' | 'redacted' | 'metadata_only';
 export type CircuitStatusState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 export type BazaarLinkAccountTier = 'free_no_credit' | 'free_with_credit';
+export type AutoRoutingStrategy =
+  | 'fast'
+  | 'coding'
+  | 'smart'
+  | 'reasoning'
+  | 'long'
+  | 'vision'
+  | 'general';
 
 export interface ModelLimits {
   rpm: number | null;
@@ -328,6 +336,7 @@ export interface PromptAnalysisResult {
   priority: number;
   taskType: string;
   weight: number;
+  selectedStrategy?: AutoRoutingStrategy;
   reason: string;
   stage: 'heuristic' | 'mini_llm' | 'heuristic_fallback';
   classifierModel?: string;

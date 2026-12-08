@@ -184,7 +184,10 @@ export function createDashboardRoutes(deps: {
           messages,
           stream: false,
         },
-        requirePrivacy: req.authContext?.requirePrivacy || entry.routingProfile === 'auto:private',
+        requirePrivacy:
+          req.authContext?.requirePrivacy ||
+          String(req.headers['x-reap-privacy'] || '').toLowerCase() === 'true' ||
+          entry.routingProfile === 'auto:private',
         bypassCache: true,
         protocol: 'openai_chat',
       });

@@ -169,6 +169,11 @@ export const RequestLogsPanel: React.FC<Props> = ({
                     >
                       {item.severity} ({item.weight})
                     </span>
+                    {item.analysis?.selectedStrategy && (
+                      <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                        auto → {item.analysis.selectedStrategy}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2.5 font-mono text-slate-300 whitespace-nowrap">
                     {item.inputTokens} / {item.outputTokens}

@@ -1552,7 +1552,10 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
             jsonrpc: '2.0',
             id: 4,
             method: 'tools/call',
-            params: { name: 'compare_models', arguments: { prompt: 'hi', models: ['auto', 'auto:fast'] } },
+            params: {
+              name: 'compare_models',
+              arguments: { prompt: 'hi', models: ['auto', 'groq/openai/gpt-oss-120b'] },
+            },
           },
         ]),
       });

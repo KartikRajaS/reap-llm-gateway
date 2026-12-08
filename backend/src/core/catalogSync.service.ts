@@ -27,13 +27,15 @@ export class CatalogSyncService {
     totalModels: number;
     syncedProviders: ProviderId[];
   }> {
-    await this.circuitBreaker.clearDaily404Quarantines();
-
-    const [providers, keys, currentModels] = await Promise.all([
+    const [providers, keys, currentModels, quarantines] = await Promise.all([
       this.store.getProviders(),
       this.store.getApiKeys(),
       this.store.getModels(),
+      this.store.getAllQuarantines(),
     ]);
+    const quarantinedKeys = new Set(
+      quarantines.filter((q) => q.status === 'QUARANTINED').map((q) => q.key),
+    );
 
     const providerList = providers || [];
     const existingModels = currentModels || [];
@@ -93,6 +95,7 @@ export class CatalogSyncService {
           provider,
           discovered,
           existingModels,
+          quarantinedKeys,
         });
         nextModels.push(...merged);
         syncedProviders.push(provider.id);

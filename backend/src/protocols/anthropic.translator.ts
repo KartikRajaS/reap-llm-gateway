@@ -23,17 +23,18 @@ function translateAnthropicToolChoice(raw: unknown): unknown {
   return raw;
 }
 
-function mapAnthropicModelAlias(
-  rawModel: string | undefined,
-  thinking?: { type?: string },
-): string {
+function mapAnthropicModelAlias(rawModel: string | undefined): string {
   const m = (rawModel || 'auto').trim();
   const lower = m.toLowerCase();
-  if (lower === 'auto' && thinking?.type === 'enabled') return 'auto:reasoning';
-  if (lower.startsWith('auto') || lower.startsWith('chain:')) return m;
-  if (lower.startsWith('claude-opus')) return 'auto:smart';
-  if (lower.startsWith('claude-sonnet')) return 'auto:coding';
-  if (lower.startsWith('claude-haiku')) return 'auto:fast';
+  if (lower.startsWith('chain:')) return m;
+  if (
+    lower === '' ||
+    lower === 'auto' ||
+    lower.startsWith('auto:') ||
+    lower.startsWith('claude-')
+  ) {
+    return 'auto';
+  }
   return m;
 }
 
@@ -158,7 +159,7 @@ export function anthropicToCanonical(body: Record<string, unknown>): CanonicalCh
     : undefined;
 
   return {
-    model: mapAnthropicModelAlias(body.model as string | undefined, thinking),
+    model: mapAnthropicModelAlias(body.model as string | undefined),
     messages: messages.length > 0 ? messages : [{ role: 'user', content: '' }],
     max_tokens: typeof body.max_tokens === 'number' ? body.max_tokens : 4096,
     temperature: typeof body.temperature === 'number' ? body.temperature : undefined,

@@ -45,7 +45,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         prompt: { type: 'string', description: 'Prompt text to classify and route-preview' },
         profile: {
           type: 'string',
-          description: 'Optional routing profile (auto, auto:coding, auto:smart, auto:fast, auto:private, chain:<name>)',
+          description:
+            'Routing selector ("auto" analyzes prompt severity & picks the optimal strategy automatically, or optional "chain:<name>" / catalog model ID)',
         },
         requirePrivacy: { type: 'boolean' },
       },

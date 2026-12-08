@@ -280,7 +280,7 @@ describe('Response Cache, Coalescing, Log Replay & Shared MCP Server (US6)', () 
         method: 'tools/call',
         params: {
           name: 'route_preview',
-          arguments: { prompt: 'Architect a distributed lock service', profile: 'auto:coding' },
+          arguments: { prompt: 'Architect a distributed lock service', profile: 'auto' },
         },
       });
       expect(previewRpc).toBeTruthy();

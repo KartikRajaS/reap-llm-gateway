@@ -1,8 +1,11 @@
 import crypto from 'crypto';
 import {
+  AutoRoutingStrategy,
   CatalogModelConfig,
+  CircuitState,
   PromptAnalysisResult,
   ProviderConfig,
+  RouteHealthState,
   RoutingAttempt,
   RoutingCombo,
   SeverityTier,
@@ -33,16 +36,81 @@ const TIER_ORDER: Record<SeverityTier, number> = {
 };
 
 const CONTEXT_LENGTH_ERROR_RE =
-  /context_length_exceeded|maximum context length|too many tokens|prompt is too long|prompt exceeds max length|"code"\s*:\s*"?1261"?|max_prompt_tokens|exceeds.*context/i;
+  /context_length_exceeded|maximum context length|too many tokens|prompt is too long|prompt exceeds max length|"code"\s*:\s*"?1261"?|max_prompt_tokens|exceeds.*context|`max_tokens` must be less than or equal to|maximum value for `max_tokens`/i;
+
+function extractMaxTokensCapFromError(error: string): number | null {
+  const match = error.match(/`?max_tokens`?\s+must\s+be\s+less\s+than\s+or\s+equal\s+to\s+`?(\d+)`?/i);
+  if (!match) return null;
+  const cap = Number(match[1]);
+  return Number.isFinite(cap) && cap >= 256 ? cap : null;
+}
 
 function resolveLegacyModelAlias(rawModel: string): string {
   const lower = rawModel.trim().toLowerCase();
-  if (lower.startsWith('claude-opus') || lower === 'o1' || lower === 'o3') return 'auto:smart';
-  if (lower.startsWith('claude-sonnet') || lower === 'gpt-4o') return 'auto:coding';
-  if (lower.startsWith('claude-haiku') || lower === 'gpt-4o-mini' || lower === 'o3-mini') {
-    return 'auto:fast';
+  if (
+    lower === '' ||
+    lower === 'auto' ||
+    lower.startsWith('auto:') ||
+    lower.startsWith('claude-opus') ||
+    lower.startsWith('claude-sonnet') ||
+    lower.startsWith('claude-haiku') ||
+    lower === 'gpt-4o' ||
+    lower === 'gpt-4o-mini' ||
+    lower === 'o1' ||
+    lower === 'o3' ||
+    lower === 'o3-mini'
+  ) {
+    return 'auto';
   }
   return rawModel;
+}
+
+function normalizeModelRequest(
+  rawModel: string,
+  models: CatalogModelConfig[],
+): {
+  requestedModel: string;
+  isChain: boolean;
+  comboName: string;
+  isAuto: boolean;
+  legacyPrivacy: boolean;
+  legacySpread: boolean;
+} {
+  const trimmed = (rawModel || 'auto').trim() || 'auto';
+  const exactCatalogMatch = models.some(
+    (m) => m.id === trimmed || `${m.providerId}/${m.id}` === trimmed,
+  );
+  if (exactCatalogMatch) {
+    return {
+      requestedModel: trimmed,
+      isChain: false,
+      comboName: '',
+      isAuto: false,
+      legacyPrivacy: false,
+      legacySpread: false,
+    };
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('chain:')) {
+    return {
+      requestedModel: trimmed,
+      isChain: true,
+      comboName: trimmed.slice(6).trim(),
+      isAuto: false,
+      legacyPrivacy: false,
+      legacySpread: false,
+    };
+  }
+  const resolved = resolveLegacyModelAlias(trimmed);
+  const isAuto = resolved === 'auto';
+  return {
+    requestedModel: resolved,
+    isChain: false,
+    comboName: '',
+    isAuto,
+    legacyPrivacy: lower === 'auto:private',
+    legacySpread: lower === 'auto:spread',
+  };
 }
 
 export interface CandidateRoute {
@@ -159,10 +227,37 @@ export class RouterService {
     this.responseCache = options?.responseCache;
   }
 
+  async recordPostCommitStreamFailure(params: {
+    provider: ProviderConfig;
+    modelId: string;
+    keyId: string;
+    error: string;
+    sessionKey?: string;
+  }): Promise<void> {
+    await this.circuitBreaker.handleFailure({
+      provider: params.provider,
+      modelId: params.modelId,
+      keyId: params.keyId,
+      statusCode: 502,
+      error: params.error,
+      rateLimits: {},
+      failureClass: 'transport',
+    });
+    if (params.sessionKey && params.sessionKey.trim()) {
+      const sessionHash = crypto
+        .createHash('sha256')
+        .update(params.sessionKey.trim())
+        .digest('hex')
+        .slice(0, 16);
+      await this.store.setStickyRoute(sessionHash, '', 1);
+    }
+  }
+
   async routeChatCompletion(params: {
     request: ChatCompletionRequest;
     signal?: AbortSignal;
     requirePrivacy?: boolean;
+    spreadSession?: boolean;
     sessionKey?: string;
     bypassCache?: boolean;
     protocol?: string;
@@ -190,29 +285,26 @@ export class RouterService {
       };
     }
 
-    // Resolve alias ONLY if exact requested model isn't explicitly cataloged
-    const exactCatalogMatch = models.some(
-      (m) => m.id === rawRequested || `${m.providerId}/${m.id}` === rawRequested,
-    );
-    const requestedModel = exactCatalogMatch ? rawRequested : resolveLegacyModelAlias(rawRequested);
-    const lowerRequested = requestedModel.toLowerCase();
-    const isChain = lowerRequested.startsWith('chain:');
-    const comboName = isChain ? requestedModel.slice(6).trim() : '';
+    const hasImages = requestHasImages(request);
+    const hasTools = Array.isArray(request.tools) && request.tools.length > 0;
+    const normalized = normalizeModelRequest(rawRequested, models);
+    const { requestedModel, isChain, comboName, isAuto, legacyPrivacy, legacySpread } = normalized;
     const activeCombo: RoutingCombo | undefined = isChain
       ? combos.find((c) => c.name === comboName)
       : undefined;
 
-    const isAuto =
-      !isChain && (requestedModel === '' || lowerRequested.startsWith('auto'));
     const forcePrivacy =
       Boolean(params.requirePrivacy) ||
-      lowerRequested === 'auto:private' ||
+      legacyPrivacy ||
       Boolean(activeCombo?.requirePrivacy);
+    const spreadSession = Boolean(params.spreadSession || legacySpread);
 
-    const heuristicAnalysis = this.analyzer.analyzeHeuristic(
-      request.messages || [],
-      requestedModel,
-    );
+    const heuristicAnalysis = this.analyzer.analyzeHeuristic(request.messages || [], {
+      hasTools,
+      hasImages,
+      reasoningEffort: request.reasoning_effort,
+      estimatedTokens: estimatedInputTokens,
+    });
 
     if (isChain && !activeCombo) {
       return {
@@ -234,8 +326,12 @@ export class RouterService {
     ): Promise<RoutedCompletionResult | RoutedCompletionFailure> => {
       const analysis = isAuto
         ? await this.analyzer.analyze(request.messages || [], {
-            profileHint: requestedModel,
             requirePrivacy: forcePrivacy,
+            isExplicitModel: false,
+            hasTools,
+            hasImages,
+            reasoningEffort: request.reasoning_effort,
+            estimatedTokens: estimatedInputTokens,
           })
         : {
             ...heuristicAnalysis,
@@ -245,7 +341,7 @@ export class RouterService {
           };
 
     const maxHops = settings?.routing.maxFailoverHops ?? 12;
-    const maxRateLimitSkips = Math.max(maxHops * 3, 24);
+    const maxRateLimitSkips = Math.max(maxHops * 4, 36);
     const upstreamTimeoutMs = settings?.routing.upstreamTimeoutMs ?? 60000;
     const allowTierSpill = settings?.routing.allowTierSpill ?? true;
     const maxAttemptsPerProvider = settings?.routing.maxAttemptsPerProvider ?? 3;
@@ -262,19 +358,17 @@ export class RouterService {
     const freeOnlyGuard = settings?.routing.freeOnlyGuard ?? true;
     const keylessOptIn = settings?.routing.keylessOptIn ?? false;
 
+    // Only honor explicit caller session affinity (X-Session-Id), never prompt_cache_key,
+    // so coding agent conversations rotate freely across healthy models/providers.
     const effectiveSessionKey =
-      sessionKey ||
-      (typeof request.prompt_cache_key === 'string' && request.prompt_cache_key.trim()
-        ? request.prompt_cache_key.trim()
-        : undefined);
+      typeof sessionKey === 'string' && sessionKey.trim() ? sessionKey.trim() : undefined;
     const sessionHash =
       effectiveSessionKey && stickySessionTtlSec > 0
         ? crypto.createHash('sha256').update(effectiveSessionKey).digest('hex').slice(0, 16)
         : null;
     const stickyTarget =
-      isAuto && sessionHash ? await this.store.getStickyRoute(sessionHash) : null;
+      isAuto && !spreadSession && sessionHash ? await this.store.getStickyRoute(sessionHash) : null;
 
-    const hasTools = Array.isArray(request.tools) && request.tools.length > 0;
     const buildCandidates = () =>
       this.buildCandidateList({
         requestedModel,
@@ -289,8 +383,9 @@ export class RouterService {
         freeOnlyGuard,
         keylessOptIn,
         requirePrivacy: forcePrivacy,
-        hasImages: requestHasImages(request),
+        hasImages,
         hasTools,
+        spreadSession,
         stickyTarget,
       });
 
@@ -313,8 +408,10 @@ export class RouterService {
 
     const attempts: RoutingAttempt[] = [];
     const invalidKeyIdsInRequest = new Set<string>();
+    const rateLimitedSharedKeyIds = new Set<string>();
+    const failedRouteKeys = new Set<string>();
     const deadProviders = new Set<string>();
-    const providerAttemptCounts = new Map<string, number>();
+    const providerTransientFailures = new Map<string, number>();
     const providerErrorMap = new Map<string, ProviderFailureSummary>();
     let hop = 0;
     let retiredSkips = 0;
@@ -348,8 +445,20 @@ export class RouterService {
         const candidate = passCandidates[i];
 
         if (invalidKeyIdsInRequest.has(candidate.keyId)) continue;
+        if (rateLimitedSharedKeyIds.has(candidate.keyId)) continue;
+        if (
+          failedRouteKeys.has(
+            `${candidate.provider.id}:${candidate.keyId}:${candidate.model.id}`,
+          )
+        ) {
+          continue;
+        }
         if (deadProviders.has(candidate.provider.id)) continue;
-        if ((providerAttemptCounts.get(candidate.provider.id) || 0) >= maxAttemptsPerProvider) {
+        const providerAttemptCap =
+          candidate.provider.quotaScope === 'per_model'
+            ? Math.max(maxAttemptsPerProvider, 4)
+            : maxAttemptsPerProvider;
+        if ((providerTransientFailures.get(candidate.provider.id) || 0) >= providerAttemptCap) {
           continue;
         }
         if (dispatchSignal?.aborted) {
@@ -395,8 +504,10 @@ export class RouterService {
               i + 1,
               candidate.provider.id,
               invalidKeyIdsInRequest,
+              rateLimitedSharedKeyIds,
+              failedRouteKeys,
               deadProviders,
-              providerAttemptCounts,
+              providerTransientFailures,
               maxAttemptsPerProvider,
               estimatedInputTokens,
             )
@@ -444,17 +555,17 @@ export class RouterService {
             signal: dispatchSignal,
           });
 
-          // Single adaptive max_tokens retry on upstream context_length_exceeded (400/413)
+          // Single adaptive max_tokens retry on upstream context_length_exceeded or max_tokens cap (400/413)
           if (
             !single.ok &&
             (single.statusCode === 400 || single.statusCode === 413) &&
             CONTEXT_LENGTH_ERROR_RE.test(single.error)
           ) {
-            if ((effectiveReq.max_tokens ?? 4096) > 512) {
-              const reducedMaxTokens = Math.max(
-                256,
-                Math.floor((effectiveReq.max_tokens ?? 4096) / 2),
-              );
+            const explicitMaxCap = extractMaxTokensCapFromError(single.error);
+            if (explicitMaxCap !== null || (effectiveReq.max_tokens ?? 4096) > 512) {
+              const halfMax = Math.max(256, Math.floor((effectiveReq.max_tokens ?? 4096) / 2));
+              const reducedMaxTokens =
+                explicitMaxCap !== null ? Math.min(explicitMaxCap, effectiveReq.max_tokens ?? explicitMaxCap) : halfMax;
               await persistContextCap(candidate, reducedMaxTokens);
               const retried = await this.executeSingleCandidate({
                 candidate,
@@ -488,17 +599,9 @@ export class RouterService {
           const { winner, hedged, extraAttempts } = outcome;
           for (const extra of extraAttempts) {
             attempts.push(extra);
-            providerAttemptCounts.set(
-              extra.providerId,
-              (providerAttemptCounts.get(extra.providerId) || 0) + 1,
-            );
           }
           hop = Math.max(hop + 1, winner.attempt.hop);
           attempts.push(winner.attempt);
-          providerAttemptCounts.set(
-            winner.candidate.provider.id,
-            (providerAttemptCounts.get(winner.candidate.provider.id) || 0) + 1,
-          );
 
           if (sessionHash && stickySessionTtlSec > 0) {
             await this.store.setStickyRoute(
@@ -509,7 +612,7 @@ export class RouterService {
           }
 
           const routingReason = isAuto
-            ? `Profile=${requestedModel} Severity=${analysis.severity} (w=${analysis.weight}) -> ${winner.candidate.provider.id}/${winner.candidate.model.id} (w=${winner.candidate.model.weight}, key=${winner.candidate.keyAlias})${hedged ? ' [HEDGED]' : ''}`
+            ? `Selector=auto Strategy=${analysis.selectedStrategy || 'general'} Severity=${analysis.severity} (w=${analysis.weight}, stage=${analysis.stage}) -> ${winner.candidate.provider.id}/${winner.candidate.model.id} (w=${winner.candidate.model.weight}, key=${winner.candidate.keyAlias})${hedged ? ' [HEDGED]' : ''}`
             : `Target=${requestedModel} -> ${winner.candidate.provider.id}/${winner.candidate.model.id} (key=${winner.candidate.keyAlias})${hedged ? ' [HEDGED]' : ''}`;
 
           return {
@@ -539,9 +642,8 @@ export class RouterService {
             continue;
           }
           attempts.push(f.attempt);
-          providerAttemptCounts.set(
-            f.candidate.provider.id,
-            (providerAttemptCounts.get(f.candidate.provider.id) || 0) + 1,
+          failedRouteKeys.add(
+            `${f.candidate.provider.id}:${f.candidate.keyId}:${f.candidate.model.id}`,
           );
           providerErrorMap.set(f.candidate.provider.id, {
             providerId: f.candidate.provider.id,
@@ -553,7 +655,7 @@ export class RouterService {
           const isConnectionDown =
             f.isNetworkOrTimeout &&
             /connection failed|econnrefused|enotfound|eai_again|fetch failed/i.test(f.error);
-          if (isConnectionDown || (f.statusCode >= 500 && f.statusCode !== 503)) {
+          if (isConnectionDown) {
             deadProviders.add(f.candidate.provider.id);
           }
           if (f.isRetiredModel) {
@@ -565,6 +667,17 @@ export class RouterService {
           } else if (f.statusCode === 429) {
             retiredSkips = 0;
             rateLimitSkips += 1;
+            const isOpenRouterModelOnly429 =
+              f.candidate.provider.id === 'openrouter' &&
+              !/free-models-per-day|free-models-per-min|daily limit|per day|per-day|insufficient credit|credit balance/i.test(
+                f.error,
+              );
+            if (
+              f.candidate.provider.quotaScope === 'provider_shared' &&
+              (f.candidate.provider.id !== 'openrouter' || !isOpenRouterModelOnly429)
+            ) {
+              rateLimitedSharedKeyIds.add(f.candidate.keyId);
+            }
             if (rateLimitSkips >= maxRateLimitSkips) {
               hop = maxHops;
               break;
@@ -572,6 +685,16 @@ export class RouterService {
           } else if (!f.isAbortedOrLosingHedge) {
             retiredSkips = 0;
             hop += 1;
+            if (
+              f.attempt.actionTaken !== 'QUARANTINED_15M' &&
+              f.attempt.actionTaken !== 'CLIENT_BAD_REQUEST' &&
+              f.attempt.actionTaken !== 'RETIRED_MODEL'
+            ) {
+              providerTransientFailures.set(
+                f.candidate.provider.id,
+                (providerTransientFailures.get(f.candidate.provider.id) || 0) + 1,
+              );
+            }
           }
         }
       }
@@ -723,23 +846,23 @@ export class RouterService {
       this.store.getRoutingCombos(),
     ]);
     const estimatedInputTokens = estimateMessageTokens(request.messages);
-    const requestedModel = resolveLegacyModelAlias((params.profile || 'auto').trim() || 'auto');
-    const lowerRequested = requestedModel.toLowerCase();
-    const isChain = lowerRequested.startsWith('chain:');
-    const comboName = isChain ? requestedModel.slice(6).trim() : '';
-    const activeCombo = isChain ? combos.find((c) => c.name === comboName) : undefined;
-    const isAuto = !isChain && (requestedModel === '' || lowerRequested.startsWith('auto'));
+    const normalized = normalizeModelRequest(params.profile || 'auto', models || []);
+    const { requestedModel, isChain, comboName, isAuto, legacyPrivacy, legacySpread } = normalized;
+    const activeCombo = isChain && combos ? combos.find((c) => c.name === comboName) : undefined;
     const forcePrivacy =
       Boolean(params.requirePrivacy) ||
-      lowerRequested === 'auto:private' ||
+      legacyPrivacy ||
       Boolean(activeCombo?.requirePrivacy);
 
     const analysis = isAuto
       ? await this.analyzer.analyze(request.messages, {
-          profileHint: requestedModel,
           requirePrivacy: forcePrivacy,
+          isExplicitModel: false,
+          estimatedTokens: estimatedInputTokens,
         })
-      : this.analyzer.analyzeHeuristic(request.messages, requestedModel);
+      : this.analyzer.analyzeHeuristic(request.messages, {
+          estimatedTokens: estimatedInputTokens,
+        });
 
     if (!providers || !models) {
       return { analysis, candidates: [] };
@@ -759,7 +882,9 @@ export class RouterService {
       keylessOptIn: settings?.routing.keylessOptIn ?? false,
       requirePrivacy: forcePrivacy,
       hasImages: false,
+      spreadSession: legacySpread,
       stickyTarget: null,
+      advanceRotation: false,
     });
     const seen = new Set<string>();
     const candidates: Array<{ providerId: string; modelId: string; weight: number; tier: SeverityTier; trainsOnPrompts: boolean | 'unknown' }> = [];
@@ -1023,8 +1148,10 @@ export class RouterService {
     startIdx: number,
     primaryProviderId: string,
     invalidKeyIds: Set<string>,
+    rateLimitedSharedKeyIds: Set<string>,
+    failedRouteKeys: Set<string>,
     deadProviders: Set<string>,
-    providerAttemptCounts: Map<string, number>,
+    providerTransientFailures: Map<string, number>,
     maxAttemptsPerProvider: number,
     estimatedInputTokens: number,
   ): Promise<CandidateRoute | null> {
@@ -1032,8 +1159,14 @@ export class RouterService {
       const cand = candidates[j];
       if (cand.provider.id === primaryProviderId) continue;
       if (invalidKeyIds.has(cand.keyId)) continue;
+      if (rateLimitedSharedKeyIds.has(cand.keyId)) continue;
+      if (failedRouteKeys.has(`${cand.provider.id}:${cand.keyId}:${cand.model.id}`)) continue;
       if (deadProviders.has(cand.provider.id)) continue;
-      if ((providerAttemptCounts.get(cand.provider.id) || 0) >= maxAttemptsPerProvider) continue;
+      const cap =
+        cand.provider.quotaScope === 'per_model'
+          ? Math.max(maxAttemptsPerProvider, 4)
+          : maxAttemptsPerProvider;
+      if ((providerTransientFailures.get(cand.provider.id) || 0) >= cap) continue;
       const blocked = await this.circuitBreaker.isBlocked(cand.provider.id, cand.model.id, cand.keyId);
       if (blocked) continue;
       const headroom = await this.quotaService.hasHeadroom(
@@ -1601,7 +1734,9 @@ export class RouterService {
     requirePrivacy: boolean;
     hasImages: boolean;
     hasTools?: boolean;
+    spreadSession?: boolean;
     stickyTarget?: string | null;
+    advanceRotation?: boolean;
   }): Promise<CandidateRoute[]> {
     const {
       requestedModel,
@@ -1618,10 +1753,67 @@ export class RouterService {
       requirePrivacy,
       hasImages,
       hasTools = false,
+      spreadSession = false,
       stickyTarget,
+      advanceRotation = true,
     } = params;
 
-    const lowerProfile = requestedModel.toLowerCase();
+    const strategy: AutoRoutingStrategy =
+      hasImages
+        ? 'vision'
+        : analysis.selectedStrategy ||
+          (analysis.severity === 'CRITICAL'
+            ? 'smart'
+            : analysis.severity === 'LOW'
+              ? 'fast'
+              : 'general');
+
+    // Pre-fetch quarantines and circuit health once so pool partitioning is fast & race-free
+    const [allQuarantines, allHealths] = await Promise.all([
+      this.store.getAllQuarantines(),
+      this.store.getAllRouteHealth(),
+    ]);
+    const nowMs = Date.now();
+    const quarantineByKey = new Map<string, CircuitState>();
+    for (const q of allQuarantines) {
+      if (q.expiresAtEpochMs > nowMs) {
+        quarantineByKey.set(q.key, q);
+      }
+    }
+    const healthByKey = new Map<string, RouteHealthState>();
+    for (const h of allHealths) {
+      healthByKey.set(h.key, h);
+    }
+    const keyById = new Map(keys.map((k) => [k.id, k]));
+
+    const isCandidateCircuitBlocked = (
+      providerId: ProviderConfig['id'],
+      modelId: string,
+      keyId: string,
+    ): { blocked: boolean; permanentQuarantine: boolean } => {
+      const scopes = [
+        `keymodel:${providerId}:${keyId}:${modelId}`,
+        `key:${providerId}:${keyId}`,
+        `model:${providerId}:${modelId}`,
+      ];
+      for (const s of scopes) {
+        const q = quarantineByKey.get(s);
+        if (q && q.expiresAtEpochMs > nowMs) {
+          return { blocked: true, permanentQuarantine: q.status === 'QUARANTINED' };
+        }
+      }
+      for (const s of scopes) {
+        const h = healthByKey.get(s);
+        if (!h) continue;
+        if (h.state === 'OPEN' && h.expiresAtEpochMs > nowMs) {
+          return { blocked: true, permanentQuarantine: false };
+        }
+        if (h.state === 'HALF_OPEN' && (h.halfOpenLeaseExpiresAt ?? 0) > nowMs) {
+          return { blocked: true, permanentQuarantine: false };
+        }
+      }
+      return { blocked: false, permanentQuarantine: false };
+    };
 
     const isEmbeddingsOnlyModel = (m: CatalogModelConfig): boolean =>
       Boolean(
@@ -1633,6 +1825,8 @@ export class RouterService {
 
     const isModelPermitted = (m: CatalogModelConfig, skipContextFilter = false): boolean => {
       if (!m.enabled || m.deprecated) return false;
+      const modelQuarantine = quarantineByKey.get(`model:${m.providerId}:${m.id}`);
+      if (modelQuarantine && modelQuarantine.status === 'QUARANTINED') return false;
       if (isEmbeddingsOnlyModel(m)) return false;
       if (!hasTools && m.providerId === 'openrouter' && m.id === 'scaledown/toolcall:free') {
         return false;
@@ -1656,6 +1850,7 @@ export class RouterService {
     };
 
     const targetTierRank = TIER_ORDER[analysis.severity];
+    const ampleContextThreshold = Math.max(estimatedInputTokens * 1.5, 100_000);
     const sortModels = (list: CatalogModelConfig[]) => {
       list.sort((a, b) => {
         if (hasTools) {
@@ -1663,17 +1858,22 @@ export class RouterService {
           const toolB = b.capabilities?.tools === false ? -1 : b.capabilities?.tools ? 1 : 0;
           if (toolA !== toolB) return toolB - toolA;
         }
-        if (lowerProfile === 'auto:long') {
-          const ctxDiff = (b.contextWindow || 0) - (a.contextWindow || 0);
-          if (ctxDiff !== 0) return ctxDiff;
+        if (isAuto && strategy === 'long') {
+          const ampleA = (a.contextWindow || 0) >= ampleContextThreshold ? 1 : 0;
+          const ampleB = (b.contextWindow || 0) >= ampleContextThreshold ? 1 : 0;
+          if (ampleA !== ampleB) return ampleB - ampleA;
         }
-        if (lowerProfile === 'auto:coding') {
+        if (isAuto && strategy === 'coding') {
           const codeDiff = Number(Boolean(b.codingOptimized)) - Number(Boolean(a.codingOptimized));
           if (codeDiff !== 0) return codeDiff;
         }
-        if (lowerProfile === 'auto:fast') {
+        if (isAuto && strategy === 'fast') {
           const tierDiff = TIER_ORDER[a.tier] - TIER_ORDER[b.tier];
           if (tierDiff !== 0) return tierDiff;
+        }
+        if (isAuto && (strategy === 'smart' || strategy === 'reasoning')) {
+          const capDiff = TIER_ORDER[b.tier] - TIER_ORDER[a.tier];
+          if (capDiff !== 0) return capDiff;
         }
         const distA = Math.abs(TIER_ORDER[a.tier] - targetTierRank);
         const distB = Math.abs(TIER_ORDER[b.tier] - targetTierRank);
@@ -1688,20 +1888,72 @@ export class RouterService {
     const appendCandidatesForModels = async (orderedModels: CatalogModelConfig[], interleave: boolean) => {
       const perProviderQueues = new Map<string, CandidateRoute[]>();
       const providerOrder: string[] = [];
+      const lowQuotaNamedFailover: CandidateRoute[] = [];
+      const lowQuotaFreeFallback: CandidateRoute[] = [];
+      const cooldownTail: CandidateRoute[] = [];
+
+      const pushCandidate = async (cand: CandidateRoute) => {
+        const cb = isCandidateCircuitBlocked(cand.provider.id, cand.model.id, cand.keyId);
+        if (cb.permanentQuarantine) return;
+        if (cb.blocked) {
+          if (interleave) {
+            cooldownTail.push(cand);
+          } else {
+            let queue = perProviderQueues.get(cand.provider.id);
+            if (!queue) {
+              queue = [];
+              perProviderQueues.set(cand.provider.id, queue);
+              providerOrder.push(cand.provider.id);
+            }
+            queue.push(cand);
+          }
+          return;
+        }
+
+        const keyObj = keyById.get(cand.keyId);
+        if (interleave) {
+          const hr = await this.quotaService.hasHeadroom(
+            cand.provider,
+            cand.model,
+            cand.keyId,
+            estimatedInputTokens,
+            keyObj,
+          );
+          if (!hr.ok) return;
+        }
+
+        const effLimits = this.quotaService.effectiveLimits(cand.provider, cand.model, keyObj);
+        const isLowQuotaOpenRouter =
+          interleave &&
+          cand.provider.id === 'openrouter' &&
+          effLimits.rpd !== null &&
+          effLimits.rpd !== undefined &&
+          effLimits.rpd <= 50;
+
+        if (isLowQuotaOpenRouter) {
+          if (cand.model.id === 'openrouter/free') {
+            lowQuotaFreeFallback.push(cand);
+          } else {
+            lowQuotaNamedFailover.push(cand);
+          }
+          return;
+        }
+
+        let queue = perProviderQueues.get(cand.provider.id);
+        if (!queue) {
+          queue = [];
+          perProviderQueues.set(cand.provider.id, queue);
+          providerOrder.push(cand.provider.id);
+        }
+        queue.push(cand);
+      };
 
       for (const model of orderedModels) {
         const provider = providerMap.get(model.providerId);
         if (!provider) continue;
 
-        let queue = perProviderQueues.get(provider.id);
-        if (!queue) {
-          queue = [];
-          perProviderQueues.set(provider.id, queue);
-          providerOrder.push(provider.id);
-        }
-
         if (!provider.requiresApiKey) {
-          queue.push({
+          await pushCandidate({
             provider,
             model,
             keyId: QuotaService.resolveKeyIdForProvider(provider),
@@ -1729,7 +1981,7 @@ export class RouterService {
           if (k.pinnedHost && currentHost && k.pinnedHost !== currentHost) continue;
           try {
             const plaintext = decryptSecret(k.encryptedKey);
-            queue.push({
+            await pushCandidate({
               provider,
               model,
               keyId: k.id,
@@ -1749,49 +2001,17 @@ export class RouterService {
         );
       }
 
-      // Extract openrouter/free as strict fallback/failover tail when other routes exist
-      const openrouterFreeFallback: CandidateRoute[] = [];
-      const openrouterQueue = perProviderQueues.get('openrouter');
-      if (openrouterQueue && openrouterQueue.length > 0) {
-        const namedOr: CandidateRoute[] = [];
-        for (const cand of openrouterQueue) {
-          if (cand.model.id === 'openrouter/free') {
-            openrouterFreeFallback.push(cand);
-          } else {
-            namedOr.push(cand);
-          }
-        }
-        if (namedOr.length > 0) {
-          perProviderQueues.set('openrouter', namedOr);
-        } else {
-          perProviderQueues.delete('openrouter');
-          const orIdx = providerOrder.indexOf('openrouter');
-          if (orIdx !== -1) providerOrder.splice(orIdx, 1);
-        }
-      }
+      const primaryProviders = [...providerOrder];
 
-      // If OpenRouter is on the 50 RPD free default and other providers exist, keep OpenRouter in failover tier
-      const openrouterProv = providerMap.get('openrouter');
-      const openrouterLowQuota =
-        openrouterProv?.sharedLimits?.rpd !== null &&
-        openrouterProv?.sharedLimits?.rpd !== undefined &&
-        openrouterProv.sharedLimits.rpd <= 50;
-      const nonOrProviders = providerOrder.filter((pid) => pid !== 'openrouter');
-      const hasOpenRouterFailover =
-        openrouterLowQuota && nonOrProviders.length > 0 && providerOrder.includes('openrouter');
-
-      const primaryProviders = hasOpenRouterFailover ? nonOrProviders : [...providerOrder];
-      const failoverProviders = hasOpenRouterFailover ? ['openrouter'] : [];
-
-      if (isAuto && primaryProviders.length > 1) {
-        const rotKey =
-          lowerProfile === 'auto:spread' ? '__spread__' : `__provider_rot__:${lowerProfile}`;
+      if (isAuto && primaryProviders.length > 1 && advanceRotation) {
+        const rotKey = spreadSession ? '__spread__' : `__provider_rot__:auto:${strategy}`;
         const shift = await this.store.nextRoundRobinIndex(rotKey, primaryProviders.length);
         const rotated = [...primaryProviders.slice(shift), ...primaryProviders.slice(0, shift)];
         primaryProviders.splice(0, primaryProviders.length, ...rotated);
       }
 
-      // Rotate top eligible models within each primary provider so requests don't hammer one model
+      // Pool-based per-provider model rotation across severity-compatible models
+      // (including high-quota openrouter/free for keys > 50 RPD)
       if (isAuto) {
         for (const pid of primaryProviders) {
           const queue = perProviderQueues.get(pid);
@@ -1808,17 +2028,34 @@ export class RouterService {
             byModel[idx].push(cand);
           }
           if (byModel.length <= 1) continue;
-          const topWeight = byModel[0][0].model.weight;
-          const topBandCount = byModel.filter((grp) => grp[0].model.weight >= topWeight - 2).length;
-          const rotCount = Math.max(1, topBandCount);
-          if (rotCount > 1) {
-            const mShift = await this.store.nextRoundRobinIndex(
-              `__model_rot__:${lowerProfile}:${pid}`,
-              rotCount,
-            );
-            const rotatedBand = [...byModel.slice(mShift, rotCount), ...byModel.slice(0, mShift)];
-            const reordered = [...rotatedBand, ...byModel.slice(rotCount)].flat();
-            perProviderQueues.set(pid, reordered);
+          const topTierDist = Math.abs(TIER_ORDER[byModel[0][0].model.tier] - targetTierRank);
+          const topScore = byModel[0][0].model.benchmarkScore || byModel[0][0].model.weight * 10;
+          const bandModels: CandidateRoute[][] = [];
+          const tailModels: CandidateRoute[][] = [];
+          for (const grp of byModel) {
+            const m = grp[0].model;
+            const tierDist = Math.abs(TIER_ORDER[m.tier] - targetTierRank);
+            const score = m.benchmarkScore || m.weight * 10;
+            const inPool =
+              (pid === 'openrouter' && m.id === 'openrouter/free') ||
+              (tierDist <= Math.max(1, topTierDist) && score >= topScore - 25);
+            if (inPool) {
+              bandModels.push(grp);
+            } else {
+              tailModels.push(grp);
+            }
+          }
+          if (bandModels.length > 1) {
+            const mShift = advanceRotation
+              ? await this.store.nextRoundRobinIndex(
+                  `__model_rot__:auto:${strategy}:${pid}`,
+                  bandModels.length,
+                )
+              : 0;
+            const rotatedBand = [...bandModels.slice(mShift), ...bandModels.slice(0, mShift)];
+            perProviderQueues.set(pid, [...rotatedBand, ...tailModels].flat());
+          } else if (tailModels.length > 0) {
+            perProviderQueues.set(pid, [...bandModels, ...tailModels].flat());
           }
         }
       }
@@ -1839,8 +2076,9 @@ export class RouterService {
 
       return [
         ...interleaveOrder(primaryProviders),
-        ...interleaveOrder(failoverProviders),
-        ...openrouterFreeFallback,
+        ...lowQuotaNamedFailover,
+        ...lowQuotaFreeFallback,
+        ...cooldownTail,
       ];
     };
 
@@ -1889,23 +2127,25 @@ export class RouterService {
       if (toolCapable.length > 0) eligibleModels = toolCapable;
     }
 
-    // Apply profile-specific filtering/prioritization
-    if (lowerProfile === 'auto:vision' || hasImages) {
+    // Apply `auto`'s dynamically chosen strategy cleanly
+    if (strategy === 'vision' || hasImages) {
       const vis = eligibleModels.filter((m) => m.capabilities?.vision);
       if (vis.length > 0) eligibleModels = vis;
-    } else if (lowerProfile === 'auto:reasoning') {
+    } else if (strategy === 'reasoning') {
       const rsn = eligibleModels.filter((m) => m.capabilities?.reasoning);
       if (rsn.length > 0) eligibleModels = rsn;
-    } else if (lowerProfile === 'auto:long') {
+    } else if (strategy === 'long') {
       const longCtx = eligibleModels.filter((m) => (m.contextWindow || 0) >= 65536);
       if (longCtx.length > 0) eligibleModels = longCtx;
-    } else if (lowerProfile === 'auto:coding') {
-      eligibleModels.sort(
-        (a, b) => Number(Boolean(b.codingOptimized)) - Number(Boolean(a.codingOptimized)),
-      );
     }
 
-    if (!allowTierSpill && lowerProfile === 'auto') {
+    if (
+      !allowTierSpill &&
+      isAuto &&
+      strategy !== 'vision' &&
+      strategy !== 'long' &&
+      strategy !== 'reasoning'
+    ) {
       eligibleModels = eligibleModels.filter((m) => m.tier === analysis.severity);
     }
 
@@ -1913,10 +2153,10 @@ export class RouterService {
 
     const interleaved = await appendCandidatesForModels(eligibleModels, true);
 
-    // Promote healthy sticky session route to front when present (skip under auto:spread or fallback openrouter/free)
+    // Promote healthy sticky session route to front when present (skip under spreadSession or fallback openrouter/free)
     if (
       stickyTarget &&
-      lowerProfile !== 'auto:spread' &&
+      !spreadSession &&
       stickyTarget !== 'openrouter/openrouter/free'
     ) {
       const idx = interleaved.findIndex(

@@ -130,7 +130,8 @@ describe('Multi-Protocol API Surface, Output Normalization & Health Probes (US3)
       ],
     });
 
-    expect(reqCanonical.model).toBe('auto:coding');
+    expect(reqCanonical.model).toBe('auto');
+    expect(reqCanonical.reasoning_effort).toBe('high');
     expect(reqCanonical.messages[0].role).toBe('system');
     expect(reqCanonical.messages[2].tool_calls).toHaveLength(1);
     expect(reqCanonical.messages[3]).toMatchObject({ role: 'tool', tool_call_id: 'tu_1' });
@@ -215,7 +216,7 @@ describe('Multi-Protocol API Surface, Output Normalization & Health Probes (US3)
 
   it('translates OpenAI /v1/responses + /v1/embeddings + /healthz + /readyz + /v1/models?ready=true', async () => {
     const canonical = responsesToCanonical({
-      model: 'auto:fast',
+      model: 'auto',
       instructions: 'Be brief.',
       input: [
         { role: 'user', content: 'Hello Codex' },
@@ -238,7 +239,7 @@ describe('Multi-Protocol API Surface, Output Normalization & Health Probes (US3)
         choices: [{ message: { role: 'assistant', content: 'Codex OK' } }],
         usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 },
       },
-      'auto:fast',
+      'auto',
     );
     expect(respJson.object).toBe('response');
     expect(respJson.output_text).toBe('Codex OK');
@@ -297,8 +298,10 @@ describe('Multi-Protocol API Surface, Output Normalization & Health Probes (US3)
       expect(readyz.status).toBe(200);
 
       const readyModels = await fetch(`${srv.baseUrl}/v1/models?ready=true`);
-      const rmJson = (await readyModels.json()) as { data: Array<{ id: string }> };
+      const rmJson = (await readyModels.json()) as { data: Array<{ id: string; owned_by?: string }> };
       expect(rmJson.data.some((m) => m.id === 'openai/gpt-oss-120b')).toBe(true);
+      const reapVirtualIds = rmJson.data.filter((m) => m.owned_by === 'reap-gateway').map((m) => m.id);
+      expect(reapVirtualIds).toEqual(['auto']);
     } finally {
       await srv.close();
     }

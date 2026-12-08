@@ -19,7 +19,12 @@ export function parseDurationToSeconds(raw: string | null): number | null {
 
   if (/^\d+(\.\d+)?$/.test(trimmed)) {
     const val = Number(trimmed);
+    if (val >= 1_000_000_000_000) {
+      // UNIX epoch in milliseconds (e.g. OpenRouter X-RateLimit-Reset)
+      return Math.max(1, Math.ceil((val - Date.now()) / 1000));
+    }
     if (val > 1_000_000_000) {
+      // UNIX epoch in seconds
       return Math.max(1, Math.ceil(val - Date.now() / 1000));
     }
     return Math.max(0, Math.ceil(val));
@@ -73,7 +78,9 @@ export function parseRateLimitHeaders(headers: Headers): RateLimitHeaders {
     tpmRemaining:
       parseIntHeader(headers, 'x-ratelimit-remaining-tokens') ??
       parseIntHeader(headers, 'x-ratelimit-remaining-tokens-minute'),
-    tpmResetSeconds: parseDurationToSeconds(headers.get('x-ratelimit-reset-tokens')),
+    tpmResetSeconds: parseDurationToSeconds(
+      headers.get('x-ratelimit-reset-tokens') ?? headers.get('x-ratelimit-reset-tokens-minute'),
+    ),
     rpdLimit: parseIntHeader(headers, 'x-ratelimit-limit-requests-day'),
     rpdRemaining: parseIntHeader(headers, 'x-ratelimit-remaining-requests-day'),
     rpdResetSeconds: parseDurationToSeconds(headers.get('x-ratelimit-reset-requests-day')),

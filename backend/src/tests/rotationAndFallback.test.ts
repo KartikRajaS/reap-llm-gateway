@@ -2,14 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CatalogModelConfig,
   getDefaultGatewaySettings,
+  getSeedModels,
   getSeedProviders,
 } from '../config/freeTierCatalog';
 import { AuditLoggerService } from '../core/auditLogger.service';
+import { CatalogSyncService } from '../core/catalogSync.service';
 import { CircuitBreakerService } from '../core/circuitBreaker.service';
 import { PromptAnalyzerService } from '../core/promptAnalyzer.service';
 import { QuotaService } from '../core/quota.service';
 import { RouterService } from '../core/router.service';
 import { ValidatorService } from '../core/validator.service';
+import { hydrateOrSeedStore } from '../index';
 import { encryptSecret, maskApiKey } from '../storage/crypto';
 import { MemoryCacheyStore } from './memoryStore';
 
@@ -108,7 +111,7 @@ describe('Provider/Model Rotation, 429 Failover & openrouter/free Fallback', () 
     vi.restoreAllMocks();
   });
 
-  it('rotates primary providers and models across auto:coding requests while preserving openrouter/free for fallback', async () => {
+  it('rotates primary providers and models across auto requests while preserving openrouter/free for fallback', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       return new Response(
         JSON.stringify({
@@ -126,8 +129,8 @@ describe('Provider/Model Rotation, 429 Failover & openrouter/free Fallback', () 
     for (let i = 0; i < 6; i++) {
       const res = await router.routeChatCompletion({
         request: {
-          model: 'auto:coding',
-          messages: [{ role: 'user', content: `Request ${i}` }],
+          model: 'auto',
+          messages: [{ role: 'user', content: `Implement coding request ${i}` }],
         },
       });
       expect(res.ok).toBe(true);
@@ -169,7 +172,7 @@ describe('Provider/Model Rotation, 429 Failover & openrouter/free Fallback', () 
 
     const res = await router.routeChatCompletion({
       request: {
-        model: 'auto:coding',
+        model: 'auto',
         messages: [{ role: 'user', content: 'Keep routing on 429' }],
       },
     });
@@ -253,5 +256,284 @@ describe('Provider/Model Rotation, 429 Failover & openrouter/free Fallback', () 
     expect(
       await circuitBreaker.isBlocked('openrouter', orModel2.id, kartikKey.id),
     ).toBeNull();
+  });
+
+  it('prevents 13-digit ms X-RateLimit-Reset lockouts and includes 1400-RPD openrouter/free in primary pool', async () => {
+    const futureResetMs = Date.now() + 30_000;
+    // Simulate live gateway setting where openrouter shared rpd=1000 while Skran is uncredited
+    const updatedProviders = (await store.getProviders()).map((p) =>
+      p.id === 'openrouter'
+        ? { ...p, sharedLimits: { rpm: 20, rpd: 1000, tpm: null, tpd: null } }
+        : p,
+    );
+    await store.saveProviders(updatedProviders);
+
+    const kartikKey = {
+      ...makeKey('k-kartik', 'openrouter', 'openrouter.ai'),
+      alias: 'kartik',
+      rpdLimitOverride: 1400,
+    };
+    const skranKey = {
+      ...makeKey('k-skran', 'openrouter', 'openrouter.ai'),
+      alias: 'Skran',
+      rpdLimitOverride: 50,
+    };
+
+    await store.saveApiKeys([
+      makeKey('k-groq', 'groq', 'api.groq.com'),
+      kartikKey,
+      skranKey,
+    ]);
+    await store.saveModels([
+      makeModel('groq', 'groq-m1', 9),
+      {
+        ...makeModel('openrouter', 'openrouter/free', 5, 'MEDIUM'),
+        codingOptimized: false,
+        limits: { rpm: 20, rpd: null, tpm: null, tpd: null },
+      },
+    ]);
+
+    let forceOr429 = false;
+    const servedKeysAndModels: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const auth = String((init?.headers as Record<string, string> | undefined)?.Authorization || '');
+      if (url.includes('openrouter.ai') && forceOr429) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: 'Rate limit exceeded: free-models-per-min.',
+              metadata: {
+                headers: {
+                  'X-RateLimit-Reset': String(futureResetMs),
+                  'X-RateLimit-Remaining': '0',
+                },
+              },
+            },
+          }),
+          {
+            status: 429,
+            headers: {
+              'content-type': 'application/json',
+              'x-ratelimit-reset': String(futureResetMs),
+            },
+          },
+        );
+      }
+
+      servedKeysAndModels.push(`${url.includes('openrouter.ai') ? 'openrouter' : 'groq'}::${auth}`);
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl-ok',
+          choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    // Across 4 requests, kartik (1400 RPD) on openrouter/free participates in active pool
+    // while Skran (50 RPD) stays strictly in fallback tail
+    for (let i = 0; i < 4; i++) {
+      const res = await router.routeChatCompletion({
+        request: {
+          model: 'auto',
+          messages: [{ role: 'user', content: `Implement coding task ${i}` }],
+        },
+      });
+      expect(res.ok).toBe(true);
+    }
+
+    expect(servedKeysAndModels.some((s) => s.includes('sk-openrouter-k-kartik'))).toBe(true);
+    expect(servedKeysAndModels.some((s) => s.includes('sk-openrouter-k-skran'))).toBe(false);
+
+    // Next, force OpenRouter 429 with 13-digit ms X-RateLimit-Reset header and verify sane <=120s cooldown
+    forceOr429 = true;
+    for (let i = 0; i < 2; i++) {
+      const res = await router.routeChatCompletion({
+        request: {
+          model: 'auto',
+          messages: [{ role: 'user', content: `Implement fallback task ${i}` }],
+        },
+      });
+      expect(res.ok).toBe(true);
+    }
+    const blocked = await circuitBreaker.isBlocked('openrouter', 'openrouter/free', kartikKey.id);
+    expect(blocked).not.toBeNull();
+    expect(blocked!.expiresAtEpochMs).toBeLessThanOrEqual(Date.now() + 125_000);
+  });
+
+  it('continues across remaining healthy models in the same provider after per-model 429/502/tool errors', async () => {
+    const onlyNimProviders = (await store.getProviders()).map((p) => ({
+      ...p,
+      enabled: p.id === 'nvidia_nim',
+    }));
+    await store.saveProviders(onlyNimProviders);
+    await store.saveApiKeys([makeKey('k-nim', 'nvidia_nim', 'integrate.api.nvidia.com')]);
+    await store.saveModels([
+      makeModel('nvidia_nim', 'nim-m1', 10),
+      makeModel('nvidia_nim', 'nim-m2', 9),
+      makeModel('nvidia_nim', 'nim-m3', 8),
+      makeModel('nvidia_nim', 'nim-m4', 7),
+      makeModel('nvidia_nim', 'nim-m5', 6),
+    ]);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (body.model === 'nim-m1' || body.model === 'nim-m4') {
+        return new Response(JSON.stringify({ error: { message: 'model rate limit reached' } }), {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'retry-after': '20' },
+        });
+      }
+      if (body.model === 'nim-m2') {
+        return new Response('Bad Gateway', { status: 502 });
+      }
+      if (body.model === 'nim-m3') {
+        return new Response(
+          JSON.stringify({ error: { message: 'Function calling is not enabled for this model' } }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl-nim5',
+          choices: [{ message: { role: 'assistant', content: 'nim-m5 ok' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    const res = await router.routeChatCompletion({
+      request: {
+        model: 'auto',
+        tools: [{ type: 'function', function: { name: 'read_file', parameters: {} } }],
+        messages: [{ role: 'user', content: 'Implement fix using tools' }],
+      },
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.model.id).toBe('nim-m5');
+      expect(res.attempts).toHaveLength(5);
+    }
+  });
+
+  it('does not pin one model via prompt_cache_key and rotates across provider severity pools', async () => {
+    const activeProviders = (await store.getProviders()).map((p) => ({
+      ...p,
+      enabled: ['groq', 'nvidia_nim', 'google_gemini'].includes(p.id),
+    }));
+    await store.saveProviders(activeProviders);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl-rotate',
+          choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    const modelsHit: string[] = [];
+    const providersHit: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const res = await router.routeChatCompletion({
+        request: {
+          model: 'auto',
+          prompt_cache_key: 'opencode-fixed-session',
+          messages: [{ role: 'user', content: `Refactor module ${i}` }],
+        },
+      });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        providersHit.push(res.provider.id);
+        modelsHit.push(res.model.id);
+      }
+    }
+
+    expect(new Set(providersHit).size).toBe(3);
+    expect(new Set(modelsHit).size).toBeGreaterThanOrEqual(4);
+  });
+
+  it('purges corrupt >2d future expiries on boot and excludes quarantined models across sync', async () => {
+    const poisonedKey = 'keymodel:openrouter:k-kartik:openrouter/free';
+    await store.setQuarantine(
+      {
+        key: poisonedKey,
+        providerId: 'openrouter',
+        modelId: 'openrouter/free',
+        keyId: 'k-kartik',
+        status: 'COOLDOWN',
+        reason: 'RATE_LIMIT_429',
+        failureCount: 1,
+        createdAt: new Date().toISOString(),
+        expiresAt: '+058906-02-17T00:00:00.000Z',
+        expiresAtEpochMs: 1796730720000499,
+      },
+      60,
+    );
+
+    const retiredModelId = 'deepseek-ai/deepseek-r1';
+    await store.setQuarantine(
+      {
+        key: `model:nvidia_nim:${retiredModelId}`,
+        providerId: 'nvidia_nim',
+        modelId: retiredModelId,
+        status: 'QUARANTINED',
+        reason: 'MODEL_NOT_FOUND_404',
+        failureCount: 1,
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        expiresAtEpochMs: Date.now() + 86_400_000,
+      },
+      86400,
+    );
+
+    const nimSeedModels = getSeedModels().filter((m) => m.providerId === 'nvidia_nim');
+    await store.saveModels(nimSeedModels.filter((m) => m.id !== retiredModelId));
+
+    await hydrateOrSeedStore(store);
+
+    // Poisoned >2d expiry must be cleared; legitimate 404 quarantine must keep retired seed model out
+    expect(await store.getQuarantine(poisonedKey)).toBeNull();
+    expect(await store.getQuarantine(`model:nvidia_nim:${retiredModelId}`)).not.toBeNull();
+    expect((await store.getModels()).some((m) => m.id === retiredModelId)).toBe(false);
+
+    // Catalog sync must keep retired quarantined models out while welcoming new active models
+    const catalogSync = new CatalogSyncService(
+      store,
+      quotaService,
+      circuitBreaker,
+      new AuditLoggerService(store),
+    );
+    await store.saveProviders(
+      (await store.getProviders()).map((p) => ({
+        ...p,
+        enabled: p.id === 'nvidia_nim',
+        discoveryUrl: 'https://integrate.api.nvidia.com/v1/models',
+      })),
+    );
+    await store.saveApiKeys([makeKey('k-nim', 'nvidia_nim', 'integrate.api.nvidia.com')]);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      return new Response(
+        JSON.stringify({
+          data: [
+            { id: retiredModelId },
+            { id: 'nvidia/new-clean-coding-model' },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    await catalogSync.syncDailyMasterCatalog();
+    const afterSync = await store.getModels();
+    expect(afterSync.some((m) => m.id === retiredModelId)).toBe(false);
+    expect(afterSync.some((m) => m.id === 'nvidia/new-clean-coding-model')).toBe(true);
   });
 });

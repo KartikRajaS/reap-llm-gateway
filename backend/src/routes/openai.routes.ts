@@ -18,6 +18,14 @@ import { ChatCompletionRequest, EmbeddingsRequest } from '../providers/provider.
 import { ICacheyStore } from '../storage/cachey.interface';
 import { asyncHandler } from './asyncHandler';
 
+export function formatRoutingProfile(requestedModel: string, selectedStrategy?: string): string {
+  const lower = requestedModel.trim().toLowerCase();
+  if ((lower === '' || lower === 'auto' || lower.startsWith('auto:')) && selectedStrategy) {
+    return `auto -> ${selectedStrategy}`;
+  }
+  return requestedModel || 'auto';
+}
+
 export function applyReapResponseHeaders(
   res: Response,
   meta: {
@@ -93,14 +101,6 @@ export function createOpenAIRoutes(deps: {
       const nowEpoch = Math.floor(Date.now() / 1000);
       const virtualProfiles = [
         'auto',
-        'auto:coding',
-        'auto:smart',
-        'auto:fast',
-        'auto:long',
-        'auto:vision',
-        'auto:reasoning',
-        'auto:private',
-        'auto:spread',
         ...combos.map((c) => `chain:${c.name}`),
       ].map((id) => ({
         id,
@@ -320,8 +320,12 @@ export function createOpenAIRoutes(deps: {
       const contextSavings = contextTrimmer.toContextSavings(trimResult);
 
       const abortController = new AbortController();
+      let clientDisconnected = false;
       const onClose = () => {
-        if (!res.writableEnded) abortController.abort();
+        if (!res.writableEnded) {
+          clientDisconnected = true;
+          abortController.abort();
+        }
       };
       res.on('close', onClose);
       res.on('error', onClose);
@@ -330,11 +334,14 @@ export function createOpenAIRoutes(deps: {
       req.headers['x-reap-cache'] === 'bypass' ||
       String(req.headers['cache-control'] || '').includes('no-cache') ||
       String(req.headers['cache-control'] || '').includes('no-store');
+    const headerPrivacy = String(req.headers['x-reap-privacy'] || '').toLowerCase() === 'true';
+    const headerSpread = String(req.headers['x-reap-spread'] || '').toLowerCase() === 'true';
 
     const routeResult = await routerService.routeChatCompletion({
       request: canonical,
       signal: abortController.signal,
-      requirePrivacy: req.authContext?.requirePrivacy,
+      requirePrivacy: req.authContext?.requirePrivacy || headerPrivacy,
+      spreadSession: headerSpread,
       sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
       bypassCache,
       protocol: 'openai_responses',
@@ -357,7 +364,7 @@ export function createOpenAIRoutes(deps: {
         agentName: agentCtx.agentName,
         place: agentCtx.place,
         protocol: 'openai_responses',
-        routingProfile: canonical.model,
+        routingProfile: formatRoutingProfile(canonical.model, routeResult.analysis.selectedStrategy),
         requestedModel: String(rawBody.model || 'auto'),
         providerId: 'none',
         modelId: 'none',
@@ -413,7 +420,7 @@ export function createOpenAIRoutes(deps: {
         agentName: agentCtx.agentName,
         place: agentCtx.place,
         protocol: 'openai_responses',
-        routingProfile: canonical.model,
+        routingProfile: formatRoutingProfile(canonical.model, routeResult.analysis.selectedStrategy),
         requestedModel: String(rawBody.model || 'auto'),
         providerId: provider.id,
         modelId: model.id,
@@ -445,7 +452,7 @@ export function createOpenAIRoutes(deps: {
         modelId: model.id,
         keyAlias,
         severity: analysis.severity,
-        profile: canonical.model,
+        profile: formatRoutingProfile(canonical.model, analysis.selectedStrategy),
         hops: attempts.length,
         hedged,
         cacheStatus,
@@ -465,7 +472,7 @@ export function createOpenAIRoutes(deps: {
       modelId: model.id,
       keyAlias,
       severity: analysis.severity,
-      profile: canonical.model,
+      profile: formatRoutingProfile(canonical.model, analysis.selectedStrategy),
       hops: attempts.length,
       hedged,
       cacheStatus: 'BYPASS',
@@ -477,6 +484,7 @@ export function createOpenAIRoutes(deps: {
     let finalIn = estimatedInputTokens;
     let finalOut = 1;
     let streamErrored = false;
+    let streamErrorMsg = 'Responses upstream stream interrupted post-commit';
 
     try {
       for await (const frame of canonicalToResponsesSse(upstream.stream, {
@@ -487,6 +495,7 @@ export function createOpenAIRoutes(deps: {
       })) {
         if (frame.error) {
           streamErrored = true;
+          streamErrorMsg = 'Responses upstream SSE stream error';
         }
         if (res.writableEnded || res.destroyed) break;
         res.write(frame.sse);
@@ -497,6 +506,7 @@ export function createOpenAIRoutes(deps: {
     } catch (err) {
       streamErrored = true;
       const errMsg = err instanceof Error ? err.message : String(err);
+      streamErrorMsg = errMsg;
       auditLogger.logSystem('warn', 'Responses streaming proxy interrupted post-commit', {
         auditId,
         providerId: provider.id,
@@ -505,6 +515,15 @@ export function createOpenAIRoutes(deps: {
       });
     } finally {
       if (!res.writableEnded && !res.destroyed) res.end();
+      if (streamErrored && !clientDisconnected) {
+        await routerService.recordPostCommitStreamFailure({
+          provider,
+          modelId: model.id,
+          keyId,
+          error: streamErrorMsg,
+          sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
+        });
+      }
       const totalTokens = finalIn + finalOut;
       await quotaService.recordActualUsage(provider, model.id, keyId, totalTokens, estimatedInputTokens);
       await auditLogger.recordRequestAudit({
@@ -515,7 +534,7 @@ export function createOpenAIRoutes(deps: {
         agentName: agentCtx.agentName,
         place: agentCtx.place,
         protocol: 'openai_responses',
-        routingProfile: canonical.model,
+        routingProfile: formatRoutingProfile(canonical.model, routeResult.analysis.selectedStrategy),
         requestedModel: String(rawBody.model || 'auto'),
         providerId: provider.id,
         modelId: model.id,
@@ -574,8 +593,10 @@ export function createOpenAIRoutes(deps: {
       const contextSavings = contextTrimmer.toContextSavings(trimResult);
 
       const abortController = new AbortController();
+      let clientDisconnected = false;
       const onClose = () => {
         if (!res.writableEnded) {
+          clientDisconnected = true;
           abortController.abort();
         }
       };
@@ -586,11 +607,14 @@ export function createOpenAIRoutes(deps: {
       req.headers['x-reap-cache'] === 'bypass' ||
       String(req.headers['cache-control'] || '').includes('no-cache') ||
       String(req.headers['cache-control'] || '').includes('no-store');
+    const headerPrivacy = String(req.headers['x-reap-privacy'] || '').toLowerCase() === 'true';
+    const headerSpread = String(req.headers['x-reap-spread'] || '').toLowerCase() === 'true';
 
     const routeResult = await routerService.routeChatCompletion({
       request: chatRequest,
       signal: abortController.signal,
-      requirePrivacy: req.authContext?.requirePrivacy,
+      requirePrivacy: req.authContext?.requirePrivacy || headerPrivacy,
+      spreadSession: headerSpread,
       sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
       bypassCache,
       protocol: 'openai_chat',
@@ -614,7 +638,7 @@ export function createOpenAIRoutes(deps: {
         agentName: agentCtx.agentName,
         place: agentCtx.place,
         protocol: 'openai_chat',
-        routingProfile: requestedProfile,
+        routingProfile: formatRoutingProfile(requestedProfile, routeResult.analysis.selectedStrategy),
         requestedModel: requestedProfile,
         providerId: 'none',
         modelId: 'none',
@@ -736,7 +760,7 @@ export function createOpenAIRoutes(deps: {
         agentName: agentCtx.agentName,
         place: agentCtx.place,
         protocol: 'openai_chat',
-        routingProfile: requestedProfile,
+        routingProfile: formatRoutingProfile(requestedProfile, routeResult.analysis.selectedStrategy),
         requestedModel: requestedProfile,
         providerId: provider.id,
         modelId: model.id,
@@ -768,7 +792,7 @@ export function createOpenAIRoutes(deps: {
         modelId: model.id,
         keyAlias,
         severity: analysis.severity,
-        profile: requestedProfile,
+        profile: formatRoutingProfile(requestedProfile, analysis.selectedStrategy),
         hops: attempts.length,
         hedged,
         cacheStatus,
@@ -788,7 +812,7 @@ export function createOpenAIRoutes(deps: {
       modelId: model.id,
       keyAlias,
       severity: analysis.severity,
-      profile: requestedProfile,
+      profile: formatRoutingProfile(requestedProfile, analysis.selectedStrategy),
       hops: attempts.length,
       hedged,
       cacheStatus: 'BYPASS',
@@ -804,6 +828,7 @@ export function createOpenAIRoutes(deps: {
     let streamOutputTokens: number | null = null;
     let streamTotalTokens: number | null = null;
     let streamErrored = false;
+    let streamErrorMsg = 'Chat upstream stream interrupted post-commit';
 
     const parseSseText = (chunkText: string) => {
       sseBuffer += chunkText;
@@ -816,9 +841,17 @@ export function createOpenAIRoutes(deps: {
         if (!payload || payload === '[DONE]') continue;
         try {
           const obj = JSON.parse(payload) as {
+            error?: { message?: string } | string;
             choices?: Array<{ delta?: { content?: string; tool_calls?: unknown[] } }>;
             usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
           };
+          if (obj.error) {
+            streamErrored = true;
+            streamErrorMsg =
+              typeof obj.error === 'string'
+                ? obj.error
+                : obj.error.message || 'Upstream SSE error event';
+          }
           const delta = obj.choices?.[0]?.delta;
           if (typeof delta?.content === 'string') {
             assembledOutput += delta.content;
@@ -848,6 +881,7 @@ export function createOpenAIRoutes(deps: {
         if (abortController.signal.aborted || res.writableEnded || res.destroyed) {
           if (abortController.signal.aborted) {
             streamErrored = true;
+            streamErrorMsg = 'Upstream chat stream aborted or timed out';
           }
           break;
         }
@@ -871,6 +905,7 @@ export function createOpenAIRoutes(deps: {
     } catch (err) {
       streamErrored = true;
       const errMsg = err instanceof Error ? err.message : String(err);
+      streamErrorMsg = errMsg;
       auditLogger.logSystem('warn', 'Streaming proxy interrupted post-commit', {
         auditId,
         providerId: provider.id,
@@ -886,6 +921,15 @@ export function createOpenAIRoutes(deps: {
       await reader.cancel().catch(() => {});
       if (!res.writableEnded && !res.destroyed) {
         res.end();
+      }
+      if (streamErrored && !clientDisconnected) {
+        await routerService.recordPostCommitStreamFailure({
+          provider,
+          modelId: model.id,
+          keyId,
+          error: streamErrorMsg,
+          sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
+        });
       }
 
       const inputTokens = streamInputTokens ?? estimatedInputTokens;
@@ -910,7 +954,7 @@ export function createOpenAIRoutes(deps: {
         agentName: agentCtx.agentName,
         place: agentCtx.place,
         protocol: 'openai_chat',
-        routingProfile: requestedProfile,
+        routingProfile: formatRoutingProfile(requestedProfile, routeResult.analysis.selectedStrategy),
         requestedModel: requestedProfile,
         providerId: provider.id,
         modelId: model.id,

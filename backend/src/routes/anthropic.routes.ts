@@ -13,7 +13,7 @@ import {
 } from '../protocols/anthropic.translator';
 import { ICacheyStore } from '../storage/cachey.interface';
 import { asyncHandler } from './asyncHandler';
-import { applyReapResponseHeaders } from './openai.routes';
+import { applyReapResponseHeaders, formatRoutingProfile } from './openai.routes';
 
 export function createAnthropicRoutes(deps: {
   store: ICacheyStore;
@@ -58,8 +58,12 @@ export function createAnthropicRoutes(deps: {
       const contextSavings = contextTrimmer.toContextSavings(trimResult);
 
       const abortController = new AbortController();
+      let clientDisconnected = false;
       const onClose = () => {
-        if (!res.writableEnded) abortController.abort();
+        if (!res.writableEnded) {
+          clientDisconnected = true;
+          abortController.abort();
+        }
       };
       res.on('close', onClose);
       res.on('error', onClose);
@@ -68,11 +72,14 @@ export function createAnthropicRoutes(deps: {
       req.headers['x-reap-cache'] === 'bypass' ||
       String(req.headers['cache-control'] || '').includes('no-cache') ||
       String(req.headers['cache-control'] || '').includes('no-store');
+    const headerPrivacy = String(req.headers['x-reap-privacy'] || '').toLowerCase() === 'true';
+    const headerSpread = String(req.headers['x-reap-spread'] || '').toLowerCase() === 'true';
 
     const routeResult = await routerService.routeChatCompletion({
       request: canonical,
       signal: abortController.signal,
-      requirePrivacy: req.authContext?.requirePrivacy,
+      requirePrivacy: req.authContext?.requirePrivacy || headerPrivacy,
+      spreadSession: headerSpread,
       sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
       bypassCache,
       protocol: 'anthropic_messages',
@@ -95,7 +102,7 @@ export function createAnthropicRoutes(deps: {
         agentName: agentCtx.agentName,
         place: agentCtx.place,
         protocol: 'anthropic_messages',
-        routingProfile: canonical.model,
+        routingProfile: formatRoutingProfile(canonical.model, routeResult.analysis.selectedStrategy),
         requestedModel,
         providerId: 'none',
         modelId: 'none',
@@ -166,7 +173,7 @@ export function createAnthropicRoutes(deps: {
         agentName: agentCtx.agentName,
         place: agentCtx.place,
         protocol: 'anthropic_messages',
-        routingProfile: canonical.model,
+        routingProfile: formatRoutingProfile(canonical.model, routeResult.analysis.selectedStrategy),
         requestedModel,
         providerId: provider.id,
         modelId: model.id,
@@ -198,7 +205,7 @@ export function createAnthropicRoutes(deps: {
         modelId: model.id,
         keyAlias,
         severity: analysis.severity,
-        profile: canonical.model,
+        profile: formatRoutingProfile(canonical.model, analysis.selectedStrategy),
         hops: attempts.length,
         hedged,
         cacheStatus,
@@ -218,7 +225,7 @@ export function createAnthropicRoutes(deps: {
       modelId: model.id,
       keyAlias,
       severity: analysis.severity,
-      profile: canonical.model,
+      profile: formatRoutingProfile(canonical.model, analysis.selectedStrategy),
       hops: attempts.length,
       hedged,
       cacheStatus: 'BYPASS',
@@ -230,6 +237,7 @@ export function createAnthropicRoutes(deps: {
     let finalIn = estimatedInputTokens;
     let finalOut = 1;
     let streamErrored = false;
+    let streamErrorMsg = 'Anthropic upstream stream interrupted post-commit';
 
     try {
       for await (const frame of canonicalToAnthropicSse(upstream.stream, {
@@ -240,6 +248,7 @@ export function createAnthropicRoutes(deps: {
       })) {
         if (frame.error) {
           streamErrored = true;
+          streamErrorMsg = 'Anthropic upstream SSE stream error';
         }
         if (res.writableEnded || res.destroyed) break;
         res.write(frame.sse);
@@ -250,6 +259,7 @@ export function createAnthropicRoutes(deps: {
     } catch (err) {
       streamErrored = true;
       const errMsg = err instanceof Error ? err.message : String(err);
+      streamErrorMsg = errMsg;
       auditLogger.logSystem('warn', 'Anthropic streaming proxy interrupted post-commit', {
         auditId,
         providerId: provider.id,
@@ -258,6 +268,15 @@ export function createAnthropicRoutes(deps: {
       });
     } finally {
       if (!res.writableEnded && !res.destroyed) res.end();
+      if (streamErrored && !clientDisconnected) {
+        await routerService.recordPostCommitStreamFailure({
+          provider,
+          modelId: model.id,
+          keyId,
+          error: streamErrorMsg,
+          sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
+        });
+      }
       const totalTokens = finalIn + finalOut;
       await quotaService.recordActualUsage(provider, model.id, keyId, totalTokens, estimatedInputTokens);
       await auditLogger.recordRequestAudit({
@@ -268,7 +287,7 @@ export function createAnthropicRoutes(deps: {
         agentName: agentCtx.agentName,
         place: agentCtx.place,
         protocol: 'anthropic_messages',
-        routingProfile: canonical.model,
+        routingProfile: formatRoutingProfile(canonical.model, routeResult.analysis.selectedStrategy),
         requestedModel,
         providerId: provider.id,
         modelId: model.id,
