@@ -199,7 +199,7 @@ export const AgentSetupModal: React.FC<Props> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`rounded-lg px-3 min-h-9 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                 activeTab === tab.id
                   ? 'bg-sky-600 text-white'
                   : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
@@ -219,14 +219,14 @@ export const AgentSetupModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 min-h-9 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
             >
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
               {copied ? 'Copied' : 'Copy Snippet'}
             </button>
           </div>
           {copyError && (
-            <div className="mb-2 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3 py-1.5 text-xs text-rose-300">
+            <div className="mb-2 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3 min-h-9 py-1.5 text-xs text-rose-300">
               {copyError}
             </div>
           )}

@@ -336,13 +336,18 @@ export function createOpenAIRoutes(deps: {
       String(req.headers['cache-control'] || '').includes('no-store');
     const headerPrivacy = String(req.headers['x-reap-privacy'] || '').toLowerCase() === 'true';
     const headerSpread = String(req.headers['x-reap-spread'] || '').toLowerCase() === 'true';
+    const explicitSticky = String(req.headers['x-reap-sticky'] || '').toLowerCase() === 'true';
+    const stickySessionKey =
+      explicitSticky && req.headers['x-session-id']
+        ? String(req.headers['x-session-id'])
+        : undefined;
 
     const routeResult = await routerService.routeChatCompletion({
       request: canonical,
       signal: abortController.signal,
       requirePrivacy: req.authContext?.requirePrivacy || headerPrivacy,
       spreadSession: headerSpread,
-      sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
+      sessionKey: stickySessionKey,
       bypassCache,
       protocol: 'openai_responses',
     });
@@ -515,13 +520,16 @@ export function createOpenAIRoutes(deps: {
       });
     } finally {
       if (!res.writableEnded && !res.destroyed) res.end();
+      const streamLatencyMs = Date.now() - startMs;
+      await routerService.recordStreamLatency(provider, model.id, keyId, streamLatencyMs);
       if (streamErrored && !clientDisconnected) {
         await routerService.recordPostCommitStreamFailure({
           provider,
           modelId: model.id,
           keyId,
           error: streamErrorMsg,
-          sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
+          latencyMs: streamLatencyMs,
+          sessionKey: stickySessionKey,
         });
       }
       const totalTokens = finalIn + finalOut;
@@ -609,13 +617,18 @@ export function createOpenAIRoutes(deps: {
       String(req.headers['cache-control'] || '').includes('no-store');
     const headerPrivacy = String(req.headers['x-reap-privacy'] || '').toLowerCase() === 'true';
     const headerSpread = String(req.headers['x-reap-spread'] || '').toLowerCase() === 'true';
+    const explicitSticky = String(req.headers['x-reap-sticky'] || '').toLowerCase() === 'true';
+    const stickySessionKey =
+      explicitSticky && req.headers['x-session-id']
+        ? String(req.headers['x-session-id'])
+        : undefined;
 
     const routeResult = await routerService.routeChatCompletion({
       request: chatRequest,
       signal: abortController.signal,
       requirePrivacy: req.authContext?.requirePrivacy || headerPrivacy,
       spreadSession: headerSpread,
-      sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
+      sessionKey: stickySessionKey,
       bypassCache,
       protocol: 'openai_chat',
     });
@@ -824,10 +837,13 @@ export function createOpenAIRoutes(deps: {
     const decoder = new TextDecoder();
     let sseBuffer = '';
     let assembledOutput = '';
+    let assembledReasoning = '';
+    let visibleContentChars = 0;
     let streamInputTokens: number | null = null;
     let streamOutputTokens: number | null = null;
     let streamTotalTokens: number | null = null;
     let streamErrored = false;
+    let sawDone = false;
     let streamErrorMsg = 'Chat upstream stream interrupted post-commit';
 
     const parseSseText = (chunkText: string) => {
@@ -838,11 +854,22 @@ export function createOpenAIRoutes(deps: {
         const line = rawLine.trim();
         if (!line.startsWith('data:')) continue;
         const payload = line.slice(5).trim();
-        if (!payload || payload === '[DONE]') continue;
+        if (!payload) continue;
+        if (payload === '[DONE]') {
+          sawDone = true;
+          continue;
+        }
         try {
           const obj = JSON.parse(payload) as {
             error?: { message?: string } | string;
-            choices?: Array<{ delta?: { content?: string; tool_calls?: unknown[] } }>;
+            choices?: Array<{
+              delta?: {
+                content?: string;
+                reasoning_content?: string;
+                reasoning?: string;
+                tool_calls?: unknown[];
+              };
+            }>;
             usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
           };
           if (obj.error) {
@@ -855,8 +882,19 @@ export function createOpenAIRoutes(deps: {
           const delta = obj.choices?.[0]?.delta;
           if (typeof delta?.content === 'string') {
             assembledOutput += delta.content;
+            visibleContentChars += delta.content.trim().length;
           } else if (delta?.tool_calls) {
             assembledOutput += extractTextContent(JSON.stringify(delta.tool_calls));
+            visibleContentChars += 1;
+          }
+          const rDelta =
+            typeof delta?.reasoning_content === 'string'
+              ? delta.reasoning_content
+              : typeof delta?.reasoning === 'string'
+                ? delta.reasoning
+                : '';
+          if (rDelta) {
+            assembledReasoning += rDelta;
           }
           if (obj.usage) {
             if (typeof obj.usage.prompt_tokens === 'number') {
@@ -876,17 +914,39 @@ export function createOpenAIRoutes(deps: {
     };
 
     const idleTimeoutMs = settings?.routing.upstreamTimeoutMs ?? 60000;
+    const chunkIdleCapMs = Math.min(idleTimeoutMs, 25_000);
+    const maxStreamDurationMs = Math.max(idleTimeoutMs * 3, 180_000);
+    const reasoningStallMs = Math.min(Math.max(idleTimeoutMs, 45_000), 60_000);
+    const streamStartMs = Date.now();
     try {
       while (true) {
+        if (sawDone) break;
         if (abortController.signal.aborted || res.writableEnded || res.destroyed) {
-          if (abortController.signal.aborted) {
+          if (abortController.signal.aborted && !sawDone) {
             streamErrored = true;
             streamErrorMsg = 'Upstream chat stream aborted or timed out';
           }
           break;
         }
+        const elapsedStreamMs = Date.now() - streamStartMs;
+        if (elapsedStreamMs >= maxStreamDurationMs) {
+          throw new Error(`Upstream chat stream exceeded max duration (${maxStreamDurationMs}ms)`);
+        }
+        if (
+          visibleContentChars === 0 &&
+          assembledReasoning.length > 0 &&
+          elapsedStreamMs >= reasoningStallMs
+        ) {
+          throw new Error(
+            `Upstream emitted reasoning-only output for >${Math.round(reasoningStallMs / 1000)}s without visible content or tool calls`,
+          );
+        }
+        const chunkTimeoutMs = Math.max(
+          1000,
+          Math.min(chunkIdleCapMs, maxStreamDurationMs - elapsedStreamMs),
+        );
         const { done, value } = await readStreamChunkWithIdleTimeout(reader, {
-          idleTimeoutMs,
+          idleTimeoutMs: chunkTimeoutMs,
           signal: abortController.signal,
         });
         if (done) {
@@ -903,38 +963,53 @@ export function createOpenAIRoutes(deps: {
         }
       }
     } catch (err) {
-      streamErrored = true;
-      const errMsg = err instanceof Error ? err.message : String(err);
-      streamErrorMsg = errMsg;
-      auditLogger.logSystem('warn', 'Streaming proxy interrupted post-commit', {
-        auditId,
-        providerId: provider.id,
-        modelId: model.id,
-        error: errMsg,
-      });
-      if (!res.writableEnded && !res.destroyed) {
-        res.write(
-          `data: ${JSON.stringify({ error: { message: `Stream interrupted: ${errMsg}`, type: 'stream_interrupted' } })}\n\ndata: [DONE]\n\n`,
-        );
+      if (!sawDone) {
+        streamErrored = true;
+        const errMsg = err instanceof Error ? err.message : String(err);
+        streamErrorMsg = errMsg;
+        auditLogger.logSystem('warn', 'Streaming proxy interrupted post-commit', {
+          auditId,
+          providerId: provider.id,
+          modelId: model.id,
+          error: errMsg,
+        });
+        if (!res.writableEnded && !res.destroyed) {
+          res.write(
+            `data: ${JSON.stringify({ error: { message: `Stream interrupted: ${errMsg}`, type: 'stream_interrupted' } })}\n\ndata: [DONE]\n\n`,
+          );
+        }
       }
     } finally {
       await reader.cancel().catch(() => {});
       if (!res.writableEnded && !res.destroyed) {
         res.end();
       }
-      if (streamErrored && !clientDisconnected) {
+      const latencyMs = Date.now() - startMs;
+      await routerService.recordStreamLatency(provider, model.id, keyId, latencyMs);
+      const stalledClientAbort =
+        clientDisconnected && visibleContentChars === 0 && latencyMs >= 20_000;
+      if ((streamErrored && !clientDisconnected) || stalledClientAbort) {
         await routerService.recordPostCommitStreamFailure({
           provider,
           modelId: model.id,
           keyId,
-          error: streamErrorMsg,
-          sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
+          error: stalledClientAbort
+            ? `Client aborted stalled reasoning-only stream after ${latencyMs}ms`
+            : streamErrorMsg,
+          statusCode:
+            stalledClientAbort || /timeout|exceeded|reasoning-only/i.test(streamErrorMsg)
+              ? 504
+              : 502,
+          latencyMs,
+          sessionKey: stickySessionKey,
         });
       }
 
+      const loggedOutput =
+        assembledOutput || (assembledReasoning ? `[reasoning]\n${assembledReasoning}` : '');
       const inputTokens = streamInputTokens ?? estimatedInputTokens;
       const outputTokens =
-        streamOutputTokens ?? Math.max(1, Math.ceil(assembledOutput.length / 4));
+        streamOutputTokens ?? Math.max(1, Math.ceil(loggedOutput.length / 4));
       const totalTokens = streamTotalTokens ?? inputTokens + outputTokens;
 
       await quotaService.recordActualUsage(
@@ -945,7 +1020,6 @@ export function createOpenAIRoutes(deps: {
         estimatedInputTokens,
       );
 
-      const latencyMs = Date.now() - startMs;
       await auditLogger.recordRequestAudit({
         id: auditId,
         timestamp: agentCtx.timestamp,
@@ -967,7 +1041,7 @@ export function createOpenAIRoutes(deps: {
         routingReason: streamErrored ? `${routingReason} [STREAM_INTERRUPTED]` : routingReason,
         analysis,
         prompt: chatRequest.messages,
-        output: assembledOutput,
+        output: loggedOutput,
         inputTokens,
         outputTokens,
         totalTokens,

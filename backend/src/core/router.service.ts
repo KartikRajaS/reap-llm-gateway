@@ -45,6 +45,13 @@ function extractMaxTokensCapFromError(error: string): number | null {
   return Number.isFinite(cap) && cap >= 256 ? cap : null;
 }
 
+function extractInputTpmCapFromError(error: string): number | null {
+  const match = error.match(/(?:input_token_count|input_tokens_per_min)[\s\S]{0,120}?limit:\s*(\d+)/i);
+  if (!match) return null;
+  const cap = Number(match[1]);
+  return Number.isFinite(cap) && cap >= 1000 ? cap : null;
+}
+
 function resolveLegacyModelAlias(rawModel: string): string {
   const lower = rawModel.trim().toLowerCase();
   if (
@@ -227,22 +234,43 @@ export class RouterService {
     this.responseCache = options?.responseCache;
   }
 
+  async recordStreamLatency(
+    provider: ProviderConfig,
+    modelId: string,
+    keyId: string,
+    elapsedMs: number,
+  ): Promise<void> {
+    if (elapsedMs >= 15_000) {
+      await this.circuitBreaker.recordSlowHedge(provider.id, modelId, keyId, elapsedMs);
+    }
+  }
+
   async recordPostCommitStreamFailure(params: {
     provider: ProviderConfig;
     modelId: string;
     keyId: string;
     error: string;
+    statusCode?: number;
+    latencyMs?: number;
     sessionKey?: string;
   }): Promise<void> {
     await this.circuitBreaker.handleFailure({
       provider: params.provider,
       modelId: params.modelId,
       keyId: params.keyId,
-      statusCode: 502,
+      statusCode: params.statusCode ?? 502,
       error: params.error,
       rateLimits: {},
       failureClass: 'transport',
     });
+    if (typeof params.latencyMs === 'number' && params.latencyMs >= 15_000) {
+      await this.circuitBreaker.recordSlowHedge(
+        params.provider.id,
+        params.modelId,
+        params.keyId,
+        params.latencyMs,
+      );
+    }
     if (params.sessionKey && params.sessionKey.trim()) {
       const sessionHash = crypto
         .createHash('sha256')
@@ -433,6 +461,19 @@ export class RouterService {
       await this.store.saveModels(currentModels);
     };
 
+    const persistTpmCap = async (candidate: CandidateRoute, tpmCap: number) => {
+      const currentModels = (await this.store.getModels()) || [];
+      const target = currentModels.find(
+        (m) => m.providerId === candidate.provider.id && m.id === candidate.model.id,
+      );
+      if (!target) return;
+      target.limits = {
+        ...target.limits,
+        tpm: target.limits.tpm !== null ? Math.min(target.limits.tpm, tpmCap) : tpmCap,
+      };
+      await this.store.saveModels(currentModels);
+    };
+
     const runLoop = async (
       passCandidates: CandidateRoute[],
       options: { nonBlockingQueueOnly: boolean },
@@ -496,7 +537,13 @@ export class RouterService {
         }
 
         const effectiveQueueWaitMs = options.nonBlockingQueueOnly ? 0 : admissionQueueWaitMs;
-        const effectiveReq = this.prepareOutgoingRequest(candidate, request, forcePrivacy);
+        const allowHighReasoning = !isAuto || analysis.selectedStrategy === 'reasoning';
+        const effectiveReq = this.prepareOutgoingRequest(
+          candidate,
+          request,
+          forcePrivacy,
+          allowHighReasoning,
+        );
 
         const secondary = canHedge
           ? await this.findHedgeSecondary(
@@ -667,6 +714,10 @@ export class RouterService {
           } else if (f.statusCode === 429) {
             retiredSkips = 0;
             rateLimitSkips += 1;
+            const learnedTpm = extractInputTpmCapFromError(f.error);
+            if (learnedTpm !== null) {
+              await persistTpmCap(f.candidate, learnedTpm);
+            }
             const isOpenRouterModelOnly429 =
               f.candidate.provider.id === 'openrouter' &&
               !/free-models-per-day|free-models-per-min|daily limit|per day|per-day|insufficient credit|credit balance/i.test(
@@ -1122,8 +1173,12 @@ export class RouterService {
     candidate: CandidateRoute,
     request: ChatCompletionRequest,
     forcePrivacy: boolean,
+    allowHighReasoning = true,
   ): ChatCompletionRequest {
     const out: ChatCompletionRequest = { ...request };
+    if (!allowHighReasoning && out.reasoning_effort === 'high') {
+      out.reasoning_effort = 'low';
+    }
     if (candidate.provider.id === 'openrouter' && forcePrivacy) {
       out.provider = { ...(request.provider || {}), data_collection: 'deny', zdr: true };
     }
@@ -1278,7 +1333,12 @@ export class RouterService {
       const sRes = await this.executeSingleCandidate({
         candidate: secondary,
         hopNumber: hopStart + 1,
-        request: this.prepareOutgoingRequest(secondary, request, forcePrivacy),
+        request: this.prepareOutgoingRequest(
+          secondary,
+          request,
+          forcePrivacy,
+          request.reasoning_effort === 'high' && secondary.model.capabilities?.reasoning !== false,
+        ),
         estimatedInputTokens,
         upstreamTimeoutMs,
         firstTokenTimeoutMs,
@@ -1296,7 +1356,12 @@ export class RouterService {
     const secondaryPromise = this.executeSingleCandidate({
       candidate: secondary,
       hopNumber: hopStart + 1,
-      request: this.prepareOutgoingRequest(secondary, request, forcePrivacy),
+      request: this.prepareOutgoingRequest(
+        secondary,
+        request,
+        forcePrivacy,
+        request.reasoning_effort === 'high' && secondary.model.capabilities?.reasoning !== false,
+      ),
       estimatedInputTokens,
       upstreamTimeoutMs,
       firstTokenTimeoutMs,
@@ -1510,7 +1575,7 @@ export class RouterService {
       const startMs = Date.now();
       const adapter = getProviderAdapter(candidate.provider.id);
       const effectiveTimeoutMs = request.stream
-        ? Math.min(upstreamTimeoutMs, Math.max(firstTokenTimeoutMs * 2, 25000))
+        ? Math.min(upstreamTimeoutMs, Math.max(firstTokenTimeoutMs, 15000))
         : upstreamTimeoutMs;
       let upstream: ProviderCallResult = await adapter.chatCompletion({
         provider: candidate.provider,
@@ -1849,6 +1914,11 @@ export class RouterService {
       return true;
     };
 
+    const getModelEwmaLatencyMs = (providerId: ProviderConfig['id'], modelId: string): number =>
+      healthByKey.get(`model:${providerId}:${modelId}`)?.ewmaLatencyMs ?? 0;
+    const isModelSluggish = (m: CatalogModelConfig): boolean =>
+      getModelEwmaLatencyMs(m.providerId, m.id) > 35_000;
+
     const targetTierRank = TIER_ORDER[analysis.severity];
     const ampleContextThreshold = Math.max(estimatedInputTokens * 1.5, 100_000);
     const sortModels = (list: CatalogModelConfig[]) => {
@@ -1858,6 +1928,9 @@ export class RouterService {
           const toolB = b.capabilities?.tools === false ? -1 : b.capabilities?.tools ? 1 : 0;
           if (toolA !== toolB) return toolB - toolA;
         }
+        const slowA = isModelSluggish(a) ? 1 : 0;
+        const slowB = isModelSluggish(b) ? 1 : 0;
+        if (slowA !== slowB) return slowA - slowB;
         if (isAuto && strategy === 'long') {
           const ampleA = (a.contextWindow || 0) >= ampleContextThreshold ? 1 : 0;
           const ampleB = (b.contextWindow || 0) >= ampleContextThreshold ? 1 : 0;
@@ -2030,10 +2103,15 @@ export class RouterService {
           if (byModel.length <= 1) continue;
           const topTierDist = Math.abs(TIER_ORDER[byModel[0][0].model.tier] - targetTierRank);
           const topScore = byModel[0][0].model.benchmarkScore || byModel[0][0].model.weight * 10;
+          const hasFastModel = byModel.some((grp) => !isModelSluggish(grp[0].model));
           const bandModels: CandidateRoute[][] = [];
           const tailModels: CandidateRoute[][] = [];
           for (const grp of byModel) {
             const m = grp[0].model;
+            if (hasFastModel && isModelSluggish(m)) {
+              tailModels.push(grp);
+              continue;
+            }
             const tierDist = Math.abs(TIER_ORDER[m.tier] - targetTierRank);
             const score = m.benchmarkScore || m.weight * 10;
             const inPool =
@@ -2164,12 +2242,14 @@ export class RouterService {
       );
       if (idx > 0) {
         const chosen = interleaved[idx];
+        const tierOk = TIER_ORDER[chosen.model.tier] >= targetTierRank - 1;
+        const speedOk = !isModelSluggish(chosen.model);
         const blocked = await this.circuitBreaker.isBlocked(
           chosen.provider.id,
           chosen.model.id,
           chosen.keyId,
         );
-        if (!blocked) {
+        if (!blocked && tierOk && speedOk) {
           interleaved.splice(idx, 1);
           interleaved.unshift(chosen);
         }

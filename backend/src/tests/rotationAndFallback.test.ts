@@ -11,6 +11,7 @@ import { CircuitBreakerService } from '../core/circuitBreaker.service';
 import { PromptAnalyzerService } from '../core/promptAnalyzer.service';
 import { QuotaService } from '../core/quota.service';
 import { RouterService } from '../core/router.service';
+import { StreamOrchestrator } from '../core/stream.service';
 import { ValidatorService } from '../core/validator.service';
 import { hydrateOrSeedStore } from '../index';
 import { encryptSecret, maskApiKey } from '../storage/crypto';
@@ -535,5 +536,94 @@ describe('Provider/Model Rotation, 429 Failover & openrouter/free Fallback', () 
     const afterSync = await store.getModels();
     expect(afterSync.some((m) => m.id === retiredModelId)).toBe(false);
     expect(afterSync.some((m) => m.id === 'nvidia/new-clean-coding-model')).toBe(true);
+  });
+
+  it('deprioritizes >35s sluggish models, learns Gemini 16k input-TPM cap on 429, and ignores whitespace SSE chunks', async () => {
+    const orchestrator = new StreamOrchestrator();
+    const wsOnlyStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            'data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"\\n"}}]}\n\ndata: [DONE]\n\n',
+          ),
+        );
+        controller.close();
+      },
+    });
+    const probe = await orchestrator.awaitFirstMeaningfulEvent(wsOnlyStream, {
+      firstTokenTimeoutMs: 500,
+    });
+    expect(probe.ok).toBe(false);
+
+    // Deprioritize sluggish model (>35s EWMA) behind faster models
+    const nimProv = (await store.getProviders()).find((p) => p.id === 'nvidia_nim')!;
+    const gemProv = (await store.getProviders()).find((p) => p.id === 'google_gemini')!;
+    await store.saveProviders(
+      (await store.getProviders()).map((p) => ({
+        ...p,
+        enabled: p.id === 'nvidia_nim' || p.id === 'google_gemini',
+      })),
+    );
+    await store.saveApiKeys([
+      makeKey('k-nim', 'nvidia_nim', 'integrate.api.nvidia.com'),
+      makeKey('k-gem', 'google_gemini', 'generativelanguage.googleapis.com'),
+    ]);
+    await store.saveModels([
+      makeModel('nvidia_nim', 'nim-slow', 10, 'CRITICAL'),
+      makeModel('nvidia_nim', 'nim-fast', 7, 'CRITICAL'),
+      makeModel('google_gemini', 'gemma-4-26b-a4b-it', 8, 'HIGH'),
+    ]);
+
+    await router.recordStreamLatency(nimProv, 'nim-slow', 'k-nim', 65_000);
+
+    let gemCalls = 0;
+    const hitModels: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (url.includes('generativelanguage')) {
+        gemCalls += 1;
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 429,
+              message:
+                'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 16000, model: gemma-4-26b',
+            },
+          }),
+          { status: 429, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      hitModels.push(body.model);
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl-fast',
+          choices: [{ message: { role: 'assistant', content: 'fast ok' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 100, completion_tokens: 5, total_tokens: 105 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    const largeUserMsg = 'Analyze architecture and audit '.repeat(2200);
+    for (let i = 0; i < 3; i++) {
+      const res = await router.routeChatCompletion({
+        request: {
+          model: 'auto',
+          messages: [{ role: 'user', content: `${largeUserMsg} ${i}` }],
+        },
+      });
+      expect(res.ok).toBe(true);
+    }
+
+    // Fast model is selected cleanly ahead of the 65s sluggish model
+    expect(hitModels).toContain('nim-fast');
+    expect(hitModels).not.toContain('nim-slow');
+    const updatedModels = await store.getModels();
+    const gemma = updatedModels.find(
+      (m) => m.providerId === gemProv.id && m.id === 'gemma-4-26b-a4b-it',
+    );
+    expect(gemma?.limits.tpm).toBe(16000);
+    expect(gemCalls).toBeLessThanOrEqual(1);
   });
 });

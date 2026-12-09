@@ -242,7 +242,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => setSubTab('profiles')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 min-h-9 py-1.5 text-xs font-medium ${
             subTab === 'profiles'
               ? 'bg-sky-600 text-white'
               : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -254,7 +254,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => setSubTab('privacy')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 min-h-9 py-1.5 text-xs font-medium ${
             subTab === 'privacy'
               ? 'bg-sky-600 text-white'
               : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -266,7 +266,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => setSubTab('combos')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 min-h-9 py-1.5 text-xs font-medium ${
             subTab === 'combos'
               ? 'bg-sky-600 text-white'
               : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -288,7 +288,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 p-3 cursor-pointer">
               <div>
                 <div className="text-xs font-medium text-slate-100">Auto Decision-Maker LLM (Hybrid)</div>
-                <div className="text-[11px] text-slate-400">Uses cheapest local/LOW-tier high-availability model to route `auto` by severity; falls back to deterministic heuristics.</div>
+                <div className="text-xs text-slate-400">Uses cheapest local/LOW-tier high-availability model to route `auto` by severity; falls back to deterministic heuristics.</div>
               </div>
               <input type="checkbox" checked={hybridEnabled} onChange={(e) => setHybridEnabled(e.target.checked)} className="h-4 w-4 accent-sky-500" />
             </label>
@@ -296,7 +296,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 p-3 cursor-pointer">
               <div>
                 <div className="text-xs font-medium text-slate-100">Adaptive Latency Hedging</div>
-                <div className="text-[11px] text-slate-400">Races secondary providers when slow primary exceeds 3x EWMA latency.</div>
+                <div className="text-xs text-slate-400">Races secondary providers when slow primary exceeds 3x EWMA latency.</div>
               </div>
               <input type="checkbox" checked={hedgingEnabled} onChange={(e) => setHedgingEnabled(e.target.checked)} className="h-4 w-4 accent-sky-500" />
             </label>
@@ -304,7 +304,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 p-3 cursor-pointer">
               <div>
                 <div className="text-xs font-medium text-slate-100">Wait on Short Cooldowns &amp; Spill Tiers</div>
-                <div className="text-[11px] text-slate-400">Bounded wait before 503 when routes cool down within maxCooldownWaitMs.</div>
+                <div className="text-xs text-slate-400">Bounded wait before 503 when routes cool down within maxCooldownWaitMs.</div>
               </div>
               <div className="flex items-center gap-3">
                 <input type="checkbox" title="Wait on cooldown" checked={waitOnCooldown} onChange={(e) => setWaitOnCooldown(e.target.checked)} className="h-4 w-4 accent-sky-500" />
@@ -314,34 +314,34 @@ export const RoutingConfigPanel: React.FC<Props> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Classifier Timeout (ms)</label>
-                <input type="number" value={classifierTimeoutMs} onChange={(e) => setClassifierTimeoutMs(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+                <label className="block text-xs text-slate-400 mb-1">Classifier Timeout (ms)</label>
+                <input type="number" value={classifierTimeoutMs} onChange={(e) => setClassifierTimeoutMs(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Max Failover Hops</label>
-                <input type="number" min={1} max={20} value={maxFailoverHops} onChange={(e) => setMaxFailoverHops(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+                <label className="block text-xs text-slate-400 mb-1">Max Failover Hops</label>
+                <input type="number" min={1} max={20} value={maxFailoverHops} onChange={(e) => setMaxFailoverHops(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Max Retired Skips</label>
-                <input type="number" min={1} max={30} value={maxRetiredSkips} onChange={(e) => setMaxRetiredSkips(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+                <label className="block text-xs text-slate-400 mb-1">Max Retired Skips</label>
+                <input type="number" min={1} max={30} value={maxRetiredSkips} onChange={(e) => setMaxRetiredSkips(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Cooldown Wait Cap (ms)</label>
-                <input type="number" min={0} max={60000} value={maxCooldownWaitMs} onChange={(e) => setMaxCooldownWaitMs(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+                <label className="block text-xs text-slate-400 mb-1">Cooldown Wait Cap (ms)</label>
+                <input type="number" min={0} max={60000} value={maxCooldownWaitMs} onChange={(e) => setMaxCooldownWaitMs(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Global Concurrency</label>
-                <input type="number" min={1} max={256} value={maxGlobalConcurrency} onChange={(e) => setMaxGlobalConcurrency(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+                <label className="block text-xs text-slate-400 mb-1">Global Concurrency</label>
+                <input type="number" min={1} max={256} value={maxGlobalConcurrency} onChange={(e) => setMaxGlobalConcurrency(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Per-Key Concurrency</label>
-                <input type="number" min={1} max={32} value={maxConcurrentPerKey} onChange={(e) => setMaxConcurrentPerKey(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+                <label className="block text-xs text-slate-400 mb-1">Per-Key Concurrency</label>
+                <input type="number" min={1} max={32} value={maxConcurrentPerKey} onChange={(e) => setMaxConcurrentPerKey(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Preferred Classifier Models (comma-separated)</label>
-              <input type="text" value={preferredClassifiers} onChange={(e) => setPreferredClassifiers(e.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+              <label className="block text-xs text-slate-400 mb-1">Preferred Classifier Models (comma-separated)</label>
+              <input type="text" value={preferredClassifiers} onChange={(e) => setPreferredClassifiers(e.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
             </div>
 
             <button type="button" onClick={saveAnalyzerAndRouting} className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500">
@@ -356,34 +356,34 @@ export const RoutingConfigPanel: React.FC<Props> = ({
             </h3>
 
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Gateway Bearer API Keys (comma-separated)</label>
+              <label className="block text-xs text-slate-400 mb-1">Gateway Bearer API Keys (comma-separated)</label>
               <input type="text" value={gatewayKeysText} onChange={(e) => setGatewayKeysText(e.target.value)} placeholder="reap-dev-token-1, reap-ci-token-2" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-slate-100" />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Audit Body Privacy Mode</label>
-                <select value={auditBodyMode} onChange={(e) => setAuditBodyMode(e.target.value as AuditBodyMode)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100">
+                <label className="block text-xs text-slate-400 mb-1">Audit Body Privacy Mode</label>
+                <select value={auditBodyMode} onChange={(e) => setAuditBodyMode(e.target.value as AuditBodyMode)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100">
                   <option value="redacted">redacted (scrub secrets)</option>
                   <option value="metadata_only">metadata_only (zero-body)</option>
                   <option value="full">full (local debug)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Max Log Retention</label>
-                <input type="number" min={100} max={50000} value={logRetentionMax} onChange={(e) => setLogRetentionMax(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+                <label className="block text-xs text-slate-400 mb-1">Max Log Retention</label>
+                <input type="number" min={100} max={50000} value={logRetentionMax} onChange={(e) => setLogRetentionMax(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Outage Webhook URL (SSRF-validated HTTPS, secret-free)</label>
-              <input type="url" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} placeholder="https://hooks.example.com/services/..." className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+              <label className="block text-xs text-slate-400 mb-1">Outage Webhook URL (SSRF-validated HTTPS, secret-free)</label>
+              <input type="url" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} placeholder="https://hooks.example.com/services/..." className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
             </div>
 
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 p-3 cursor-pointer">
               <div>
                 <div className="text-xs font-medium text-slate-100">Redact Secrets in Audit Logs</div>
-                <div className="text-[11px] text-slate-400">Scrubs API keys, Bearer tokens, and private keys cleanly.</div>
+                <div className="text-xs text-slate-400">Scrubs API keys, Bearer tokens, and private keys cleanly.</div>
               </div>
               <input type="checkbox" checked={redactSecrets} onChange={(e) => setRedactSecrets(e.target.checked)} className="h-4 w-4 accent-emerald-500" />
             </label>
@@ -405,7 +405,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 p-3 cursor-pointer">
               <div>
                 <div className="text-xs font-medium text-slate-100">Free-Only Spend Guard (Recommended)</div>
-                <div className="text-[11px] text-slate-400">Blocks paid or unverified routes globally.</div>
+                <div className="text-xs text-slate-400">Blocks paid or unverified routes globally.</div>
               </div>
               <input type="checkbox" checked={freeOnlyGuard} onChange={(e) => setFreeOnlyGuard(e.target.checked)} className="h-4 w-4 accent-emerald-500" />
             </label>
@@ -413,7 +413,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 p-3 cursor-pointer">
               <div>
                 <div className="text-xs font-medium text-slate-100">Allow Opt-In Keyless Public Relays</div>
-                <div className="text-[11px] text-slate-400">Disabled by default; enable only if you explicitly accept third-party relay policies.</div>
+                <div className="text-xs text-slate-400">Disabled by default; enable only if you explicitly accept third-party relay policies.</div>
               </div>
               <input type="checkbox" checked={keylessOptIn} onChange={(e) => setKeylessOptIn(e.target.checked)} className="h-4 w-4 accent-amber-500" />
             </label>
@@ -421,7 +421,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 p-3 cursor-pointer">
               <div>
                 <div className="text-xs font-medium text-slate-100">Enable Fail-Open Context Saver</div>
-                <div className="text-[11px] text-slate-400">Trims ANSI codes, progress redraws &amp; duplicates from oversized tool logs while preserving traces.</div>
+                <div className="text-xs text-slate-400">Trims ANSI codes, progress redraws &amp; duplicates from oversized tool logs while preserving traces.</div>
               </div>
               <input type="checkbox" checked={contextSaverEnabled} onChange={(e) => setContextSaverEnabled(e.target.checked)} className="h-4 w-4 accent-sky-500" />
             </label>
@@ -429,7 +429,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 p-3 cursor-pointer">
               <div>
                 <div className="text-xs font-medium text-slate-100">Response Cache &amp; Single-Flight Coalescing</div>
-                <div className="text-[11px] text-slate-400">Opt-in bounded cache (`0..3600s`) for idempotent non-streaming prompts.</div>
+                <div className="text-xs text-slate-400">Opt-in bounded cache (`0..3600s`) for idempotent non-streaming prompts.</div>
               </div>
               <input type="checkbox" checked={responseCacheEnabled} onChange={(e) => setResponseCacheEnabled(e.target.checked)} className="h-4 w-4 accent-sky-500" />
             </label>
@@ -437,12 +437,12 @@ export const RoutingConfigPanel: React.FC<Props> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Max Tool Bytes</label>
-              <input type="number" min={1024} max={131072} value={maxToolBytes} onChange={(e) => setMaxToolBytes(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+              <label className="block text-xs text-slate-400 mb-1">Max Tool Bytes</label>
+              <input type="number" min={1024} max={131072} value={maxToolBytes} onChange={(e) => setMaxToolBytes(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Cache TTL (sec)</label>
-              <input type="number" min={0} max={3600} value={responseCacheTtlSec} onChange={(e) => setResponseCacheTtlSec(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+              <label className="block text-xs text-slate-400 mb-1">Cache TTL (sec)</label>
+              <input type="number" min={0} max={3600} value={responseCacheTtlSec} onChange={(e) => setResponseCacheTtlSec(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
             </div>
             <label className="flex items-center gap-2 text-xs text-slate-200 pt-5">
               <input type="checkbox" checked={stripAnsi} onChange={(e) => setStripAnsi(e.target.checked)} className="h-4 w-4 accent-sky-500" />
@@ -467,8 +467,8 @@ export const RoutingConfigPanel: React.FC<Props> = ({
             Named Combos (`chain:&lt;name&gt;`)
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <input type="text" placeholder="combo name (e.g. coding-primary)" value={newComboName} onChange={(e) => setNewComboName(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
-            <input type="text" placeholder="provider/model legs comma-separated" value={newComboLegs} onChange={(e) => setNewComboLegs(e.target.value)} className="md:col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-mono text-slate-100" />
+            <input type="text" placeholder="combo name (e.g. coding-primary)" value={newComboName} onChange={(e) => setNewComboName(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
+            <input type="text" placeholder="provider/model legs comma-separated" value={newComboLegs} onChange={(e) => setNewComboLegs(e.target.value)} className="md:col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-mono text-slate-100" />
           </div>
           <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
             <label className="flex items-center gap-2 cursor-pointer">
@@ -479,7 +479,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
               <input type="checkbox" checked={newComboFallbackAuto} onChange={(e) => setNewComboFallbackAuto(e.target.checked)} className="h-4 w-4 accent-sky-500" />
               Fallback to Auto if all combo legs fail
             </label>
-            <button type="button" onClick={handleAddCombo} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500">
+            <button type="button" onClick={handleAddCombo} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 min-h-9 py-1.5 text-xs font-semibold text-white hover:bg-sky-500">
               <Plus className="h-3.5 w-3.5" />
               Save Named Combo
             </button>
@@ -491,11 +491,11 @@ export const RoutingConfigPanel: React.FC<Props> = ({
                 <div>
                   <span className="font-mono font-semibold text-sky-300">chain:{c.name}</span>{' '}
                   {c.requirePrivacy && (
-                    <span className="ml-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                    <span className="ml-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs text-emerald-300">
                       private-verified
                     </span>
                   )}
-                  <div className="font-mono text-[11px] text-slate-400 mt-0.5">
+                  <div className="font-mono text-xs text-slate-400 mt-0.5">
                     {c.legs.map((l) => `${l.providerId}/${l.modelId}`).join(' -> ')}
                     {c.fallbackToAuto ? ' -> auto' : ''}
                   </div>
@@ -550,14 +550,14 @@ export const RoutingConfigPanel: React.FC<Props> = ({
             value={modelFilter}
             onChange={(e) => setModelFilter(e.target.value)}
             placeholder="Filter models..."
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500"
+            className="rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs text-slate-100 placeholder-slate-400"
           />
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400 bg-slate-950/50">
+              <tr className="border-b border-slate-800 text-xs uppercase tracking-wider text-slate-400 bg-slate-950/50">
                 <th className="px-4 py-2.5">Model / Provider</th>
                 <th className="px-3 py-2.5">Enabled</th>
                 <th className="px-3 py-2.5">Tier</th>
@@ -572,7 +572,7 @@ export const RoutingConfigPanel: React.FC<Props> = ({
                 <tr key={`${m.providerId}:${m.id}`} className="hover:bg-slate-800/30">
                   <td className="px-4 py-2.5">
                     <div className="font-mono font-medium text-slate-100">{m.id}</div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-xs text-slate-400">
                       {m.providerId} {m.isClassifier ? '· Classifier' : ''}
                     </div>
                   </td>

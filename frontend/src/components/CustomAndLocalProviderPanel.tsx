@@ -108,7 +108,7 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
             {staleKeys.map((k) => (
               <span
                 key={k.id}
-                className="rounded border border-amber-500/30 bg-slate-950/70 px-2 py-0.5 font-mono text-[11px]"
+                className="rounded border border-amber-500/30 bg-slate-950/70 px-2 py-0.5 font-mono text-xs"
               >
                 {k.providerId} / {k.alias} ({k.ageDays ?? '90+'}d old)
               </span>
@@ -146,7 +146,7 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
               placeholder="Slug (e.g. my-proxy)"
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
             />
             <input
               type="text"
@@ -154,7 +154,7 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
               placeholder="Display Name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
             />
             <input
               type="url"
@@ -162,12 +162,12 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
               placeholder="https://api.example.com/v1"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
-              className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+              className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
             />
             <select
               value={authMode}
               onChange={(e) => setAuthMode(e.target.value as 'api_key' | 'keyless' | 'local')}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 min-h-9 py-1.5 text-xs text-slate-200"
             >
               <option value="api_key">Auth: API Key Required</option>
               <option value="keyless">Auth: Keyless Endpoint</option>
@@ -185,7 +185,7 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
                     | 'paid',
                 )
               }
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 min-h-9 py-1.5 text-xs text-slate-200"
             >
               <option value="free_permanent">Tier: Free Permanent</option>
               <option value="free_keyless">Tier: Free Keyless</option>
@@ -196,7 +196,7 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
             <select
               value={trainsOnPrompts}
               onChange={(e) => setTrainsOnPrompts(e.target.value as 'true' | 'false' | 'unknown')}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 min-h-9 py-1.5 text-xs text-slate-200"
             >
               <option value="unknown">Privacy: Unknown Retention</option>
               <option value="false">Privacy: Zero-Train / ZDR</option>
@@ -207,14 +207,14 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
               placeholder="Optional Default Model ID"
               value={defaultModelId}
               onChange={(e) => setDefaultModelId(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
             />
           </div>
 
           <button
             type="submit"
             disabled={creating}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 min-h-9 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" />
             {creating ? 'Adding...' : 'Create Custom Provider'}
@@ -231,7 +231,7 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
               type="button"
               disabled={discovering}
               onClick={handleDiscoverLocal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
             >
               <Radar className={`h-3.5 w-3.5 text-emerald-400 ${discovering ? 'animate-spin' : ''}`} />
               {discovering ? 'Probing Loopback...' : 'Discover Local Runtimes'}
@@ -253,7 +253,7 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-slate-100">{rt.name}</span>
                       <span
-                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                        className={`rounded px-1.5 py-0.5 font-mono text-xs ${
                           rt.reachable
                             ? 'bg-emerald-500/15 text-emerald-300'
                             : 'bg-slate-800 text-slate-400'
@@ -264,14 +264,14 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
                           : 'OFFLINE'}
                       </span>
                     </div>
-                    <div className="font-mono text-[11px] text-slate-500">{rt.baseUrl}</div>
+                    <div className="font-mono text-xs text-slate-500">{rt.baseUrl}</div>
                   </div>
                   {rt.reachable && (
                     <button
                       type="button"
                       disabled={importingId === rt.providerId}
                       onClick={() => handleImportRuntime(rt)}
-                      className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                      className="rounded-lg bg-emerald-600 px-2.5 min-h-9 py-1 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                     >
                       {importingId === rt.providerId ? 'Importing...' : 'Enable & Import'}
                     </button>

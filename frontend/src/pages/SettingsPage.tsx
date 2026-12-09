@@ -86,7 +86,7 @@ export const SettingsPage: React.FC<Props> = ({
                 : loadError?.message || 'An unexpected error occurred while fetching settings.'}
             </p>
             {isForbidden && loadError?.message && (
-              <p className="font-mono text-[11px] text-rose-300/80">{loadError.message}</p>
+              <p className="font-mono text-xs text-rose-300/80">{loadError.message}</p>
             )}
           </div>
         </div>
@@ -129,7 +129,7 @@ export const SettingsPage: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => void loadSettings()}
-              className="rounded-md border border-rose-500/40 bg-rose-900/40 px-2.5 py-1 font-medium text-rose-100 hover:bg-rose-900/60"
+              className="rounded-md border border-rose-500/40 bg-rose-900/40 px-2.5 min-h-9 py-1 font-medium text-rose-100 hover:bg-rose-900/60"
             >
               Retry
             </button>
@@ -178,9 +178,9 @@ export const SettingsPage: React.FC<Props> = ({
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+            className={`rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors ${
               activeTab === tab.id
-                ? 'bg-sky-600 text-white shadow'
+                ? 'bg-slate-800 text-ink-1 shadow'
                 : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100'
             }`}
           >

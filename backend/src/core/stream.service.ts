@@ -113,9 +113,9 @@ function isMeaningfulSsePayload(obj: Record<string, unknown>): boolean {
   if (Array.isArray(choices) && choices.length > 0) {
     const delta = choices[0]?.delta as Record<string, unknown> | undefined;
     if (delta) {
-      if (typeof delta.content === 'string' && delta.content.length > 0) return true;
-      if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) return true;
-      if (typeof delta.reasoning === 'string' && delta.reasoning.length > 0) return true;
+      if (typeof delta.content === 'string' && delta.content.trim().length > 0) return true;
+      if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.trim().length > 0) return true;
+      if (typeof delta.reasoning === 'string' && delta.reasoning.trim().length > 0) return true;
       if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) return true;
     }
     const msg = choices[0]?.message as Record<string, unknown> | undefined;

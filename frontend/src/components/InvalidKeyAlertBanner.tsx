@@ -73,7 +73,7 @@ export const InvalidKeyAlertBanner: React.FC<Props> = ({
                   type="button"
                   disabled={busyKeyId === alert.keyId}
                   onClick={() => handleIgnore(alert.keyId!)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 min-h-9 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
                 >
                   <EyeOff className="h-3.5 w-3.5" />
                   {busyKeyId === alert.keyId ? 'Ignoring...' : 'Ignore'}
@@ -82,7 +82,7 @@ export const InvalidKeyAlertBanner: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => onFixInSettings(alert.providerId, alert.keyId)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
+                className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-2.5 min-h-9 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
               >
                 <KeyRound className="h-3.5 w-3.5" />
                 Fix in Settings

@@ -2,19 +2,17 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
-  Cpu,
-  Layers,
   RefreshCw,
   Server,
   ShieldAlert,
-  Stethoscope,
   X,
-  Zap,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import { DoctorDiagnosticsDrawer } from '../components/DoctorDiagnosticsDrawer';
 import { InvalidKeyAlertBanner } from '../components/InvalidKeyAlertBanner';
-import { QuotaMatrixTable } from '../components/QuotaMatrixTable';
+import { QuotaMatrixTable, QuotaView } from '../components/QuotaMatrixTable';
+import { HealthStrip } from '../ui/HealthStrip';
+import { Stat, StatCard } from '../ui/StatCard';
 import { RequestLogsPanel } from '../components/RequestLogsPanel';
 import {
   AuditLogPage,
@@ -52,28 +50,29 @@ export const DashboardPage: React.FC<Props> = ({
   const [syncing, setSyncing] = useState(false);
   const [doctorOpen, setDoctorOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [tab, setTab] = useState<'quota' | 'audit'>('quota');
+  const [quotaView, setQuotaView] = useState<QuotaView>({ mode: 'attention', status: 'all' });
 
   const loadAll = useCallback(async () => {
     try {
-      const [s, q, a, l] = await Promise.all([
-        api.getSummary(),
-        api.getQuotas(),
-        api.getAlerts(),
-        api.getLogs({
-          page,
-          pageSize: 20,
-          agentId: filters.agentId,
-          providerId: filters.providerId,
-          severity: filters.severity,
-          statusCode: filters.statusCode ? Number(filters.statusCode) : undefined,
-          search: filters.search,
-        }),
-      ]);
+      const logsPromise = api.getLogs({
+        page,
+        pageSize: 20,
+        agentId: filters.agentId,
+        providerId: filters.providerId,
+        severity: filters.severity,
+        statusCode: filters.statusCode ? Number(filters.statusCode) : undefined,
+        search: filters.search,
+      });
+      // Logs can be very large; never let them block summary/quota rendering.
+      logsPromise.then(setLogPage).catch(() => undefined);
+      const [s, q, a] = await Promise.all([api.getSummary(), api.getQuotas(), api.getAlerts()]);
       setSummary(s);
       setQuotas(q.quotas);
       setAlerts(a.alerts);
-      setLogPage(l);
       setErrorMsg(null);
+      setLoaded(true);
     } catch (err) {
       const status = err instanceof ApiError ? err.status : (err as { status?: number })?.status;
       if (status === 401) {
@@ -157,7 +156,7 @@ export const DashboardPage: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="rounded-md border border-rose-500/40 bg-rose-900/40 px-2.5 py-1 font-medium text-rose-100 hover:bg-rose-900/60"
+              className="rounded-md border border-rose-500/40 bg-rose-900/40 px-2.5 min-h-9 py-1 font-medium text-rose-100 hover:bg-rose-900/60"
             >
               Retry
             </button>
@@ -179,136 +178,129 @@ export const DashboardPage: React.FC<Props> = ({
         onFixInSettings={(providerId) => onNavigateToSettings(providerId)}
       />
 
-      {/* Policy & Savings Strip (T050) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-2.5 text-xs">
+      <HealthStrip
+        quotas={quotas}
+        loaded={loaded}
+        onDiagnostics={() => setDoctorOpen(true)}
+        onShow={(mode, status) => {
+          setQuotaView({ mode, status: status ?? 'all' });
+          setTab('quota');
+        }}
+      />
+
+      {/* Policy & sync row */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+            className={`rounded-md border px-2 py-1 text-xs font-semibold ${
               summary?.freeOnlyGuard !== false
-                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                ? 'border-ok/30 bg-ok/10 text-ok'
+                : 'border-warn/30 bg-warn/10 text-warn'
             }`}
           >
-            {summary?.freeOnlyGuard !== false ? 'FREE-ONLY GUARD ON' : 'FREE-ONLY GUARD OFF'}
+            {summary?.freeOnlyGuard !== false ? 'Free-only guard on' : 'Free-only guard off'}
           </span>
-          <span className="rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] text-sky-300">
-            Private Zero-Train Routes: {summary?.privacyRoutesActive ?? 0}
-          </span>
-          <span className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-slate-300">
-            Context Saved Today: {Math.round((summary?.contextBytesSavedToday || 0) / 1024)} KB (~{summary?.contextTokensSavedToday || 0} tokens)
+          <span className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300">
+            {summary?.privacyRoutesActive ?? 0} private zero-train routes
           </span>
           {typeof summary?.cacheHitsToday === 'number' && summary.cacheHitsToday > 0 && (
-            <span className="rounded-md border border-purple-500/30 bg-purple-500/15 px-2 py-0.5 font-mono text-[11px] text-purple-300">
-              Cache Hits: {summary.cacheHitsToday} ({Math.round((summary.cacheHitRate || 0) * 100)}%)
+            <span className="rounded-md border border-purple-500/30 bg-purple-500/15 px-2 py-1 text-xs text-purple-300">
+              Cache hits {summary.cacheHitsToday} ({Math.round((summary.cacheHitRate || 0) * 100)}%)
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setDoctorOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
-        >
-          <Stethoscope className="h-3.5 w-3.5 text-emerald-400" />
-          Doctor & Conformance
-        </button>
-      </div>
-
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Active Providers</span>
-            <Server className="h-4 w-4 text-emerald-400" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-slate-100">
-            {summary?.activeProviders ?? '—'}
-            <span className="text-xs font-normal text-slate-500">
-              {' '}
-              / {summary?.totalConfiguredProviders ?? '—'}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Working Free Models</span>
-            <Cpu className="h-4 w-4 text-sky-400" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-slate-100">
-            {summary?.workingFreeModelsToday ?? '—'}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Requests Today</span>
-            <Activity className="h-4 w-4 text-purple-400" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-slate-100">
-            {summary?.totalRequestsToday?.toLocaleString() ?? '0'}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Tokens Used Today</span>
-            <Zap className="h-4 w-4 text-amber-400" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-slate-100">
-            {summary?.totalTokensToday?.toLocaleString() ?? '0'}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Failovers / Quarantines</span>
-            <ShieldAlert className="h-4 w-4 text-rose-400" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-slate-100">
-            {summary?.failoverEventsToday ?? 0}
-            <span className="text-xs font-normal text-slate-500">
-              {' '}
-              / {summary?.activeQuarantinesCount ?? 0} active
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Daily Master Sync</span>
-            <Layers className="h-4 w-4 text-teal-400" />
-          </div>
-          <div className="mt-1 font-mono text-[11px] text-slate-300 truncate">
+        <div className="flex items-center gap-3 text-ink-2">
+          <span>
             {summary?.lastDailySyncAt
-              ? new Date(summary.lastDailySyncAt).toLocaleString()
-              : 'Not synced'}
-          </div>
+              ? `Synced ${new Date(summary.lastDailySyncAt).toLocaleString()}`
+              : loaded ? 'Not synced yet' : 'Loading…'}
+          </span>
           <button
             type="button"
             disabled={syncing}
             onClick={handleSyncNow}
-            className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700 disabled:opacity-50"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-700 px-3 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing ? 'Syncing...' : 'Sync Models Now'}
+            {syncing ? 'Syncing…' : 'Sync models'}
           </button>
         </div>
       </div>
 
-      <QuotaMatrixTable quotas={quotas} />
+      {/* KPI groups: Capacity · Usage · Reliability */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <StatCard
+          title="Capacity"
+          icon={<Server className="h-4 w-4 text-ok" />}
+          footer={`${summary?.privacyRoutesActive ?? 0} private zero-train routes`}
+        >
+          <Stat value={summary?.workingFreeModelsToday ?? '…'} label="free models working" />
+          <Stat
+            value={summary?.activeProviders ?? '…'}
+            sub={`/ ${summary?.totalConfiguredProviders ?? '…'}`}
+            label="providers active"
+          />
+        </StatCard>
+        <StatCard
+          title="Usage today"
+          icon={<Activity className="h-4 w-4 text-info" />}
+          footer={`${Math.round((summary?.contextBytesSavedToday || 0) / 1024)} KB context saved (~${(summary?.contextTokensSavedToday || 0).toLocaleString()} tokens)`}
+        >
+          <Stat value={summary?.totalTokensToday?.toLocaleString() ?? '0'} label="tokens" />
+          <Stat value={summary?.totalRequestsToday?.toLocaleString() ?? '0'} label="requests" />
+        </StatCard>
+        <StatCard
+          title="Reliability"
+          tone={(summary?.activeQuarantinesCount ?? 0) > 0 ? 'warn' : 'default'}
+          icon={<ShieldAlert className="h-4 w-4 text-warn" />}
+          footer={
+            <button type="button" className="text-info hover:underline" onClick={() => { setQuotaView({ mode: 'attention', status: 'all' }); setTab('quota'); }}>
+              See what needs attention →
+            </button>
+          }
+        >
+          <Stat value={summary?.failoverEventsToday ?? 0} label="failovers" />
+          <Stat value={summary?.activeQuarantinesCount ?? 0} label="active quarantines" />
+        </StatCard>
+      </div>
 
-      <RequestLogsPanel
-        logs={logPage.items}
-        total={logPage.total}
-        page={logPage.page}
-        pageSize={logPage.pageSize}
-        filters={filters}
-        onFiltersChange={(next) => {
-          setPage(1);
-          setFilters(next);
-        }}
-        onPageChange={setPage}
-      />
+      {/* Quota / Audit tabs */}
+      <div role="tablist" className="flex gap-1 border-b border-line">
+        {([
+          ['quota', `Quota${quotas.length ? ` · ${quotas.length}` : ''}`],
+          ['audit', `Audit log${logPage.total ? ` · ${logPage.total.toLocaleString()}` : ''}`],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`min-h-11 border-b-2 px-4 text-sm font-semibold ${
+              tab === id ? 'border-info text-ink-1' : 'border-transparent text-ink-2 hover:text-ink-1'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'quota' ? (
+        <QuotaMatrixTable quotas={quotas} loading={!loaded} view={quotaView} onViewChange={setQuotaView} />
+      ) : (
+        <RequestLogsPanel
+          logs={logPage.items}
+          total={logPage.total}
+          page={logPage.page}
+          pageSize={logPage.pageSize}
+          filters={filters}
+          onFiltersChange={(next) => {
+            setPage(1);
+            setFilters(next);
+          }}
+          onPageChange={setPage}
+        />
+      )}
 
       <DoctorDiagnosticsDrawer
         open={doctorOpen}

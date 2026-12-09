@@ -87,11 +87,11 @@ export function App() {
                 <span className="text-sm font-bold tracking-tight text-white">
                   REAP LLM Gateway
                 </span>
-                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-xs font-medium text-emerald-300">
                   /v1 OpenAI-Compat
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-400">
                 Routing · Enforcement · Analytics · Proxy
               </p>
             </div>
@@ -102,9 +102,9 @@ export function App() {
               <button
                 type="button"
                 onClick={() => navigateTo('dashboard')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 min-h-10 py-1.5 text-sm font-semibold transition-colors ${
                   screen === 'dashboard'
-                    ? 'bg-sky-600 text-white shadow'
+                    ? 'bg-slate-800 text-ink-1 shadow'
                     : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
@@ -117,9 +117,9 @@ export function App() {
                   setHighlightedProvider(null);
                   navigateTo('settings');
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 min-h-10 py-1.5 text-sm font-semibold transition-colors ${
                   screen === 'settings'
-                    ? 'bg-sky-600 text-white shadow'
+                    ? 'bg-slate-800 text-ink-1 shadow'
                     : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
@@ -134,7 +134,7 @@ export function App() {
                   type="button"
                   onClick={() => setAuthModalOpen(true)}
                   title="Change stored Gateway Bearer token"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2.5 min-h-9 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-slate-100"
                 >
                   <KeyRound className="h-3.5 w-3.5 text-sky-400" />
                   <span className="hidden sm:inline">Token</span>
@@ -143,7 +143,7 @@ export function App() {
                   type="button"
                   onClick={handleClearToken}
                   title="Clear stored Gateway Bearer token"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-rose-500/40 hover:bg-rose-950/30 hover:text-rose-200"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2.5 min-h-9 py-1.5 text-xs font-medium text-slate-300 hover:border-rose-500/40 hover:bg-rose-950/30 hover:text-rose-200"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Sign Out</span>

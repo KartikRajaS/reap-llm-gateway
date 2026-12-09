@@ -112,7 +112,7 @@ export const DoctorDiagnosticsDrawer: React.FC<Props> = ({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span
-              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-mono ${
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 min-h-9 py-1 font-mono ${
                 report?.redisHealthy
                   ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
                   : 'border-rose-500/30 bg-rose-500/15 text-rose-300'
@@ -125,10 +125,10 @@ export const DoctorDiagnosticsDrawer: React.FC<Props> = ({
               )}
               Store {report?.redisHealthy ? 'Healthy' : 'Offline'}
             </span>
-            <span className="rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-slate-300">
+            <span className="rounded-md border border-slate-700 bg-slate-950 px-2.5 min-h-9 py-1 font-mono text-slate-300">
               Ready Models: {report?.readyRoutes ?? 0}
             </span>
-            <span className="rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-slate-300">
+            <span className="rounded-md border border-slate-700 bg-slate-950 px-2.5 min-h-9 py-1 font-mono text-slate-300">
               Free Guard: {report?.freeOnlyGuard ? 'ON' : 'OFF'}
             </span>
           </div>
@@ -138,7 +138,7 @@ export const DoctorDiagnosticsDrawer: React.FC<Props> = ({
               type="button"
               disabled={loading}
               onClick={loadDoctor}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -147,7 +147,7 @@ export const DoctorDiagnosticsDrawer: React.FC<Props> = ({
               type="button"
               disabled={probing}
               onClick={handleRunConformance}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 min-h-9 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
             >
               <FlaskConical className="h-3.5 w-3.5" />
               {probing ? 'Running Probes...' : 'Run Conformance Probes'}
@@ -176,14 +176,14 @@ export const DoctorDiagnosticsDrawer: React.FC<Props> = ({
                 {probeResults.map((item) => (
                   <div
                     key={item.targetKey}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 text-[11px]"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 min-h-9 py-1.5 text-xs"
                   >
                     <span className="font-mono text-slate-200">{item.targetKey}</span>
                     <div className="flex flex-wrap items-center gap-1">
                       {Object.entries(item.features).map(([feat, res]) => (
                         <span
                           key={feat}
-                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                          className={`rounded px-1.5 py-0.5 font-mono text-xs ${
                             res?.status === 'PASS'
                               ? 'bg-emerald-500/15 text-emerald-300'
                               : res?.status === 'UNSUPPORTED'
@@ -215,13 +215,13 @@ export const DoctorDiagnosticsDrawer: React.FC<Props> = ({
                   <span className="font-semibold text-sm text-slate-100">
                     {check.providerName}
                   </span>
-                  <span className="font-mono text-[11px] text-slate-500">
+                  <span className="font-mono text-xs text-slate-500">
                     {check.providerId}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span
-                    className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${STATUS_STYLE[check.status]}`}
+                    className={`rounded border px-2 py-0.5 font-mono text-xs font-semibold ${STATUS_STYLE[check.status]}`}
                   >
                     {check.status}
                   </span>
@@ -241,7 +241,7 @@ export const DoctorDiagnosticsDrawer: React.FC<Props> = ({
 
               <p className="mt-1.5 text-xs text-slate-300">{check.summary}</p>
               {check.remediation && (
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-2.5 min-h-9 py-1.5 text-xs text-amber-200">
                   <span className="flex items-center gap-1.5">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                     {check.remediation}
@@ -264,7 +264,7 @@ export const DoctorDiagnosticsDrawer: React.FC<Props> = ({
                   {check.keyWarnings.map((kw) => (
                     <span
                       key={kw.keyId}
-                      className={`rounded border px-2 py-0.5 font-mono text-[10px] ${
+                      className={`rounded border px-2 py-0.5 font-mono text-xs ${
                         kw.status === 'ACTIVE' && !kw.rotationRecommended
                           ? 'border-slate-700 bg-slate-900 text-slate-300'
                           : 'border-amber-500/30 bg-amber-500/10 text-amber-300'

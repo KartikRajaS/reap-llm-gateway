@@ -156,7 +156,7 @@ export const ScopedAgentKeyPanel: React.FC<{ onRefreshSettings: () => Promise<vo
             <button
               type="button"
               onClick={handleCopyMinted}
-              className="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-500"
+              className="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-500"
             >
               {copiedToken ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               {copiedToken ? 'Copied' : 'Copy'}
@@ -179,14 +179,14 @@ export const ScopedAgentKeyPanel: React.FC<{ onRefreshSettings: () => Promise<vo
               <button
                 type="button"
                 onClick={() => void loadKeys()}
-                className="rounded border border-rose-500/40 bg-rose-900/40 px-2 py-0.5 text-[11px] font-medium text-rose-100 hover:bg-rose-900/60"
+                className="rounded border border-rose-500/40 bg-rose-900/40 px-2 py-0.5 text-xs font-medium text-rose-100 hover:bg-rose-900/60"
               >
                 Retry
               </button>
               <button
                 type="button"
                 onClick={() => setErrorMsg(null)}
-                className="rounded border border-rose-500/30 px-2 py-0.5 text-[11px] text-rose-200 hover:bg-rose-900/40"
+                className="rounded border border-rose-500/30 px-2 py-0.5 text-xs text-rose-200 hover:bg-rose-900/40"
               >
                 Dismiss
               </button>
@@ -212,12 +212,12 @@ export const ScopedAgentKeyPanel: React.FC<{ onRefreshSettings: () => Promise<vo
               placeholder="Agent Label (e.g. ci-reviewer)"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100 placeholder:text-slate-500"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-slate-100 placeholder:text-slate-500"
             />
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as 'agent' | 'admin')}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-200"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 min-h-9 py-1.5 text-slate-200"
             >
               <option value="agent">Role: agent (Inference &amp; MCP only)</option>
               <option value="admin">Role: admin (Full settings access)</option>
@@ -228,7 +228,7 @@ export const ScopedAgentKeyPanel: React.FC<{ onRefreshSettings: () => Promise<vo
               placeholder="Daily req cap (blank = unlimited)"
               value={dailyRequestLimit}
               onChange={(e) => setDailyRequestLimit(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100 placeholder:text-slate-500"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-slate-100 placeholder:text-slate-500"
             />
             <input
               type="number"
@@ -236,7 +236,7 @@ export const ScopedAgentKeyPanel: React.FC<{ onRefreshSettings: () => Promise<vo
               placeholder="Daily token cap (blank = unlimited)"
               value={dailyTokenLimit}
               onChange={(e) => setDailyTokenLimit(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-100 placeholder:text-slate-500"
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-slate-100 placeholder:text-slate-500"
             />
             <label className="sm:col-span-2 flex items-center gap-2 text-slate-300">
               <input
@@ -251,7 +251,7 @@ export const ScopedAgentKeyPanel: React.FC<{ onRefreshSettings: () => Promise<vo
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-purple-500 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 min-h-9 py-1.5 text-xs font-medium text-white hover:bg-purple-500 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Mint Scoped Token
@@ -271,17 +271,17 @@ export const ScopedAgentKeyPanel: React.FC<{ onRefreshSettings: () => Promise<vo
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-slate-100">{k.label}</span>
-                      <span className="font-mono text-[11px] text-slate-400">{k.maskedPreview}</span>
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                      <span className="font-mono text-xs text-slate-400">{k.maskedPreview}</span>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs text-sky-300">
                         {k.role}
                       </span>
                       {k.requirePrivacy && (
-                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-xs text-emerald-300">
                           privacy-locked
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-slate-500">
+                    <div className="mt-0.5 font-mono text-xs text-slate-500">
                       Req/d: {k.dailyRequestLimit ?? '∞'} · Tok/d: {k.dailyTokenLimit ?? '∞'}
                     </div>
                   </div>
@@ -308,7 +308,7 @@ export const ScopedAgentKeyPanel: React.FC<{ onRefreshSettings: () => Promise<vo
             <button
               type="button"
               onClick={handleDownloadBackup}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 min-h-9 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
             >
               <Download className="h-3.5 w-3.5 text-emerald-400" />
               Export Backup JSON
@@ -328,7 +328,7 @@ export const ScopedAgentKeyPanel: React.FC<{ onRefreshSettings: () => Promise<vo
             type="button"
             disabled={busy || !restoreJson.trim()}
             onClick={handleRestoreBackup}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 min-h-9 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
           >
             <Upload className="h-3.5 w-3.5" />
             Restore Config Snapshot

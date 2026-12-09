@@ -74,13 +74,18 @@ export function createAnthropicRoutes(deps: {
       String(req.headers['cache-control'] || '').includes('no-store');
     const headerPrivacy = String(req.headers['x-reap-privacy'] || '').toLowerCase() === 'true';
     const headerSpread = String(req.headers['x-reap-spread'] || '').toLowerCase() === 'true';
+    const explicitSticky = String(req.headers['x-reap-sticky'] || '').toLowerCase() === 'true';
+    const stickySessionKey =
+      explicitSticky && req.headers['x-session-id']
+        ? String(req.headers['x-session-id'])
+        : undefined;
 
     const routeResult = await routerService.routeChatCompletion({
       request: canonical,
       signal: abortController.signal,
       requirePrivacy: req.authContext?.requirePrivacy || headerPrivacy,
       spreadSession: headerSpread,
-      sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
+      sessionKey: stickySessionKey,
       bypassCache,
       protocol: 'anthropic_messages',
     });
@@ -268,13 +273,16 @@ export function createAnthropicRoutes(deps: {
       });
     } finally {
       if (!res.writableEnded && !res.destroyed) res.end();
+      const streamLatencyMs = Date.now() - startMs;
+      await routerService.recordStreamLatency(provider, model.id, keyId, streamLatencyMs);
       if (streamErrored && !clientDisconnected) {
         await routerService.recordPostCommitStreamFailure({
           provider,
           modelId: model.id,
           keyId,
           error: streamErrorMsg,
-          sessionKey: req.headers['x-session-id'] ? String(req.headers['x-session-id']) : undefined,
+          latencyMs: streamLatencyMs,
+          sessionKey: stickySessionKey,
         });
       }
       const totalTokens = finalIn + finalOut;
