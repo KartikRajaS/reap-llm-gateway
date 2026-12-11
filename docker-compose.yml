@@ -6,7 +6,7 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "6378:6379"
+      - "127.0.0.1:6378:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -23,12 +23,18 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "4000:4000"
+      - "${BIND_ADDR:-127.0.0.1}:4000:4000"
     environment:
       PORT: 4000
       NODE_ENV: ${NODE_ENV:-production}
       REDIS_URL: redis://redis:6379
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-reap-default-dev-encryption-key-change-me}
+      ALLOW_OPEN_ACCESS: ${ALLOW_OPEN_ACCESS:-false}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-reap-ui}
+      # Address the host's published-port traffic arrives from (the bridge gateway below).
+      # host.docker.internal is NOT it on Docker Desktop, so the local-peer rule would never match.
+      LOCAL_PEER_HOSTS: ${LOCAL_PEER_HOSTS:-172.31.250.1}
+      PUBLISHED_BIND_ADDR: ${BIND_ADDR:-127.0.0.1}
       GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
       LOG_RETENTION_MAX: ${LOG_RETENTION_MAX:-5000}
@@ -87,8 +93,15 @@ services:
       reap-gateway:
         condition: service_healthy
     ports:
-      - "3000:80"
+      - "${BIND_ADDR:-127.0.0.1}:3000:80"
     restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+          gateway: 172.31.250.1
 
 volumes:
   redis_data:

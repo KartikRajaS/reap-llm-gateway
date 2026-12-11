@@ -213,7 +213,8 @@ export function applySecurityMiddleware(app: Express): void {
     }),
   );
 
-  const largeJsonParser = express.json({ limit: '10mb' });
+  // /v1 carries chat requests with base64 photos: 14 MB fits one 10 MB photo (~13.3 MB encoded).
+  const largeJsonParser = express.json({ limit: '14mb' });
   const defaultJsonParser = express.json({ limit: '1mb' });
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith('/v1/') || req.path === '/mcp') {

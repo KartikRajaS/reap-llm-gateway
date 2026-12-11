@@ -334,18 +334,20 @@ export function createSettingsRoutes(deps: {
 
       if (data.defaultModelId) {
         const models = (await store.getModels()) || [];
-        models.push({
-          id: data.defaultModelId.trim(),
-          providerId: newProvider.id,
-          displayName: `${newProvider.name} (${data.defaultModelId.trim()})`,
-          weight: 6,
-          tier: 'HIGH',
-          isClassifier: false,
-          enabled: true,
-          costTier: newProvider.costTier,
-          limits: { rpm: null, rpd: null, tpm: null, tpd: null },
-          isFreeVerified: newProvider.costTier !== 'paid',
-        });
+        models.push(
+          normalizeCatalogModelDefaults({
+            id: data.defaultModelId.trim(),
+            providerId: newProvider.id,
+            displayName: `${newProvider.name} (${data.defaultModelId.trim()})`,
+            weight: 6,
+            tier: 'HIGH',
+            isClassifier: false,
+            enabled: true,
+            costTier: newProvider.costTier,
+            limits: { rpm: null, rpd: null, tpm: null, tpd: null },
+            isFreeVerified: newProvider.costTier !== 'paid',
+          }),
+        );
         await store.saveModels(models);
       }
 

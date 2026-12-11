@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, BookOpen, Lock, RefreshCw, X } from 'lucide-react';
 import { api, ApiError } from '../api/client';
+import { FirstRunTokenCard } from '../components/FirstRunTokenCard';
 import { AgentSetupModal } from '../components/AgentSetupModal';
 import { CustomAndLocalProviderPanel } from '../components/CustomAndLocalProviderPanel';
 import { ProviderKeyManager } from '../components/ProviderKeyManager';
@@ -11,6 +12,8 @@ import { SettingsPayload } from '../types';
 interface Props {
   highlightedProviderId?: string | null;
   onAuthRequired: () => void;
+  firstRunAvailable?: boolean;
+  onFirstRunStored?: (rawToken: string) => void;
 }
 
 type SettingsTab = 'providers' | 'custom' | 'routing' | 'security';
@@ -18,6 +21,8 @@ type SettingsTab = 'providers' | 'custom' | 'routing' | 'security';
 export const SettingsPage: React.FC<Props> = ({
   highlightedProviderId,
   onAuthRequired,
+  firstRunAvailable = false,
+  onFirstRunStored,
 }) => {
   const [data, setData] = useState<SettingsPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,6 +124,9 @@ export const SettingsPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-8">
+      {firstRunAvailable && onFirstRunStored && (
+        <FirstRunTokenCard onStored={onFirstRunStored} onAlreadyExists={onAuthRequired} />
+      )}
       {loadError && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-xs text-rose-200">
           <div className="flex items-center gap-2 min-w-0">

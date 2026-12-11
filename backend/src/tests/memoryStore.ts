@@ -411,6 +411,12 @@ export class MemoryCacheyStore implements ICacheyStore {
   async saveScopedAgentKeys(keys: ScopedAgentKey[]): Promise<void> {
     this.scopedAgentKeys = structuredClone(keys);
   }
+  async createFirstAdminKeyIfNone(entry: ScopedAgentKey): Promise<'created' | 'exists'> {
+    if (this.scopedAgentKeys.length > 0) return 'exists';
+    if ((this.settings?.security.gatewayApiKeys?.length ?? 0) > 0) return 'exists';
+    this.scopedAgentKeys = [structuredClone(entry)];
+    return 'created';
+  }
 
   async checkAndConsumeAgentBudget(params: {
     keyId: string;

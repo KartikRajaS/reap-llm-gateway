@@ -1,3 +1,4 @@
+import { openAccessApp } from './helpers/openAccessApp';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import express from 'express';
@@ -285,7 +286,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
 
     // End-to-end HTTP check verifying ChatCompletionBodySchema accepts role: 'developer'
     await store.saveApiKeys([makeActiveKey('groq-d2', 'groq', 'gsk_test_d2', 'api.groq.com')]);
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     const srv = await startTestServer(gw.app);
     try {
       let capturedMessages: Array<Record<string, unknown>> = [];
@@ -377,7 +378,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
       makeActiveKey('ork-1', 'openrouter', 'sk-or-d3', 'openrouter.ai'),
     ]);
 
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     const calledUrls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       calledUrls.push(String(input));
@@ -462,7 +463,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     });
 
     // Ensure /v1/models excludes deprecated models
-    const gw = createGatewayApp(staleStore);
+    const gw = openAccessApp(staleStore);
     const srv = await startTestServer(gw.app);
     try {
       const modelsRes = await origFetch(`${srv.baseUrl}/v1/models`);
@@ -572,7 +573,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     await store.saveModels([updatedExisting, addedNew]);
     await store.saveApiKeys([makeActiveKey('or-k1', 'openrouter', 'sk-or-test', 'openrouter.ai')]);
 
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     let requestedModelSent = '';
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
       const body = JSON.parse(String(init?.body || '{}')) as { model?: string };
@@ -639,7 +640,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     expect(fetchedUrls[1]).toBe('https://api.cloudflare.com/client/v4/accounts/cf-acc-123/ai/models/search?per_page=100');
 
     // PUT /api/settings/providers/cloudflare_ai updates baseUrl when accountId changes
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     const srv = await startTestServer(gw.app);
     try {
       const putRes = await origFetch(`${srv.baseUrl}/api/settings/providers/cloudflare_ai`, {
@@ -754,7 +755,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
       makeActiveKey('k-gem', 'google_gemini', 'AIzaD8', 'generativelanguage.googleapis.com'),
     ]);
 
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input).includes('groq')) {
         return new Response(JSON.stringify({ error: { message: 'rate limited' } }), { status: 429 });
@@ -788,7 +789,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     ]);
     await store2.saveApiKeys([makeActiveKey('k-g', 'groq', 'gsk_d8b', 'api.groq.com')]);
     await store2.saveGatewaySettings((await store.getGatewaySettings())!);
-    const gw2 = createGatewayApp(store2);
+    const gw2 = openAccessApp(store2);
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ error: { message: 'invalid schema' } }), { status: 400 }),
     );
@@ -821,7 +822,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     }
 
     // Unmatched /api/*, /v1/*, /mcp* return JSON 404 on full gateway app
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     const gwSrv = await startTestServer(gw.app);
     try {
       for (const path of ['/api/nonexistent', '/v1/unknown-ep', '/mcp/nonexistent']) {
@@ -1002,7 +1003,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     await store.saveModels(models);
     await store.saveApiKeys([makeActiveKey('gk-emb', 'groq', 'gsk_emb', 'api.groq.com')]);
 
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     const srv = await startTestServer(gw.app);
     try {
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -1279,7 +1280,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     hSettings.routing.upstreamTimeoutMs = 400; // triggers short adaptive hedge delay (~160ms)
     await store.saveGatewaySettings(hSettings);
 
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('groq')) {
@@ -1452,7 +1453,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     settings.security.gatewayApiKeys = ['admin-secret-d17'];
     await store.saveGatewaySettings(settings);
 
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     const srv = await startTestServer(gw.app);
     try {
       // Mint an agent key with dailyRequestLimit: 1
@@ -1579,7 +1580,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     settings.security.gatewayApiKeys = ['admin-secret-anth'];
     await store.saveGatewaySettings(settings);
 
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     const srv = await startTestServer(gw.app);
     try {
       const mintRes = await origFetch(`${srv.baseUrl}/api/settings/agent-keys`, {
@@ -1674,7 +1675,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     };
     await store.saveGatewaySettings(settings);
 
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
 
     // Scenario A: Caller 1 abort isolation + no premature inFlight eviction
     let scenarioAFetchCalls = 0;
@@ -1886,7 +1887,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
       makeActiveKey('k-gem-400', 'google_gemini', 'AIzaC8', 'generativelanguage.googleapis.com'),
     ]);
 
-    const gw1 = createGatewayApp(store);
+    const gw1 = openAccessApp(store);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input).includes('groq')) {
         return new Response(
@@ -1937,7 +1938,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     await store2.saveApiKeys([makeActiveKey('k-zai-1211', 'zai_glm', 'zai_secret', 'api.z.ai')]);
     await store2.saveGatewaySettings((await store.getGatewaySettings())!);
 
-    const gw2 = createGatewayApp(store2);
+    const gw2 = openAccessApp(store2);
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
         JSON.stringify({ error: { code: '1211', message: 'Unknown Model, please check the model code.' } }),
@@ -1982,7 +1983,7 @@ describe('Stability, Routing & Multi-Protocol Regression Suite (D001-D018)', () 
     settings.security.gatewayApiKeys = ['admin-ch17'];
     await store.saveGatewaySettings(settings);
 
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     const srv = await startTestServer(gw.app);
     try {
       const mintRes = await origFetch(`${srv.baseUrl}/api/settings/agent-keys`, {

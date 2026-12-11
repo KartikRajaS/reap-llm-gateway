@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import http from 'http';
 import { createGatewayApp } from './app';
-import { DEFAULT_DEV_ENCRYPTION_KEY, env } from './config/env';
+import { assertPeerListSyntax, assertStartupSecrets, env } from './config/env';
 import { isStrictlyFreeModel } from './providers/provider.registry';
 import {
   GatewaySettings,
@@ -260,6 +260,22 @@ export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  // Secret guard runs before any network I/O so unsafe production starts exit immediately.
+  let startupWarnings: string[];
+  try {
+    startupWarnings = assertStartupSecrets(env).warnings;
+    assertPeerListSyntax(env);
+  } catch (err) {
+    process.stderr.write(`FATAL: ${(err as Error).message}\n`);
+    process.exit(1);
+    return;
+  }
+  for (const message of startupWarnings) {
+    process.stderr.write(
+      `${JSON.stringify({ level: 40, time: Date.now(), service: 'reap-gateway', msg: message })}\n`,
+    );
+  }
+
   const maskedRedisUrl = env.redisUrl.replace(/:[^:@/]+@/, ':***@');
   const store = new RedisCacheyStore(env.redisUrl);
 
@@ -291,10 +307,20 @@ async function bootstrap(): Promise<void> {
       redisUrl: maskedRedisUrl,
     });
 
-    if (env.nodeEnv === 'production' && env.encryptionKey === DEFAULT_DEV_ENCRYPTION_KEY) {
+
+    gateway.accessPeers.start((msg) => gateway!.auditLogger.logSystem('warn', msg));
+
+    const [startupSettings, startupScopedKeys] = await Promise.all([
+      store.getGatewaySettings(),
+      store.getScopedAgentKeys(),
+    ]);
+    const hasAnyKey =
+      (startupSettings?.security.gatewayApiKeys.length || 0) > 0 ||
+      startupScopedKeys.length > 0;
+    if (!hasAnyKey && !env.allowOpenAccess) {
       gateway.auditLogger.logSystem(
         'warn',
-        'Using default development ENCRYPTION_KEY in production; configure a strong ENCRYPTION_KEY',
+        'No gateway keys configured and ALLOW_OPEN_ACCESS is not set; all requests will get 401. Set ALLOW_OPEN_ACCESS=true, open the console from this machine and create an admin token.',
       );
     }
 

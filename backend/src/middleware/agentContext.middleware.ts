@@ -49,12 +49,8 @@ export function agentContextMiddleware(
   const agentId = headerAgentId || inferred.id;
   const agentName = headerAgentName || headerAgentId || inferred.name;
 
-  const forwarded = req.headers['x-forwarded-for'];
-  const forwardedIp = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  const ip =
-    typeof forwardedIp === 'string' && forwardedIp.trim().length > 0
-      ? forwardedIp.split(',')[0].trim()
-      : req.ip || req.socket.remoteAddress || '127.0.0.1';
+  // req.ip already honors X-Forwarded-For only from trusted proxies (app.ts `trust proxy`).
+  const ip = req.ip || req.socket.remoteAddress || '127.0.0.1';
 
   const workspacePath =
     typeof req.headers['x-workspace-path'] === 'string'

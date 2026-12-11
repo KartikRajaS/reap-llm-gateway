@@ -1,3 +1,4 @@
+import { openAccessApp } from './helpers/openAccessApp';
 import fs from 'fs';
 import http from 'http';
 import type { AddressInfo } from 'net';
@@ -77,7 +78,7 @@ describe('Security Controls, RBAC, SSRF, Pinning, Audit Privacy & Zero-KEYS Redi
   });
 
   it('rejects disallowed CORS origins, ?token= URL query auth, and agent access to /api/settings/*', async () => {
-    const container = createGatewayApp(store);
+    const container = openAccessApp(store);
     const srv = await startTestServer(container.app);
 
     try {
@@ -204,7 +205,7 @@ describe('Security Controls, RBAC, SSRF, Pinning, Audit Privacy & Zero-KEYS Redi
   });
 
   it('blocks SSRF metadata IPs on custom provider & backup restore and refuses pinnedHost mismatches', async () => {
-    const container = createGatewayApp(store);
+    const container = openAccessApp(store);
     const srv = await startTestServer(container.app);
 
     try {
@@ -308,7 +309,7 @@ describe('Security Controls, RBAC, SSRF, Pinning, Audit Privacy & Zero-KEYS Redi
     settings.security.auditBodyMode = 'metadata_only';
     await store.saveGatewaySettings(settings);
 
-    const container = createGatewayApp(store);
+    const container = openAccessApp(store);
     await container.auditLogger.recordRequestAudit({
       id: 'audit-meta-1',
       timestamp: new Date().toISOString(),

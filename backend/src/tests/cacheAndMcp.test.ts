@@ -1,3 +1,4 @@
+import { openAccessApp } from './helpers/openAccessApp';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -81,7 +82,7 @@ describe('Response Cache, Coalescing, Log Replay & Shared MCP Server (US6)', () 
     expect(ResponseCacheService.clampTtlSec(99999)).toBe(3600);
     expect(ResponseCacheService.clampTtlSec(-5)).toBe(0);
 
-    const container = createGatewayApp(store);
+    const container = openAccessApp(store);
     const srv = await startTestServer(container.app);
 
     try {
@@ -142,7 +143,7 @@ describe('Response Cache, Coalescing, Log Replay & Shared MCP Server (US6)', () 
   });
 
   it('replays non-metadata-only audit logs via POST /api/dashboard/logs/:id/replay and returns comparison', async () => {
-    const container = createGatewayApp(store);
+    const container = openAccessApp(store);
     const srv = await startTestServer(container.app);
 
     try {
@@ -216,7 +217,7 @@ describe('Response Cache, Coalescing, Log Replay & Shared MCP Server (US6)', () 
   });
 
   it('serves list_models, route_preview, ask_model, and compare_models over both HTTP /mcp and stdio dispatcher', async () => {
-    const container = createGatewayApp(store);
+    const container = openAccessApp(store);
     const srv = await startTestServer(container.app);
 
     try {

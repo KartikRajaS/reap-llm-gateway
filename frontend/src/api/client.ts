@@ -17,8 +17,20 @@ import {
   ScopedAgentKey,
   SettingsPayload,
 } from '../types';
+import type { ModelOption } from '../types/chat';
+import { toModelOptions, type ModelRow } from '../lib/chat/models';
 
 const TOKEN_STORAGE_KEY = 'reap_gateway_token';
+
+export interface AuthStatus {
+  openAccess: boolean;
+  firstRunAvailable: boolean;
+}
+
+export interface FirstRunTokenResponse {
+  rawToken: string;
+  key: { id: string; label: string; maskedPreview: string; role: 'admin' | 'agent' };
+}
 
 export function getStoredGatewayToken(): string {
   return localStorage.getItem(TOKEN_STORAGE_KEY) || '';
@@ -36,8 +48,18 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string,
   ) {
     super(message);
+  }
+}
+
+function parseErrorCode(rawText: string): string | undefined {
+  try {
+    const parsed = JSON.parse(rawText) as { error?: { code?: unknown } };
+    return typeof parsed.error?.code === 'string' ? parsed.error.code : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -70,7 +92,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
     const msg = parseErrorMessage(text, `HTTP ${res.status}`);
-    throw new ApiError(res.status, msg || `HTTP ${res.status}`);
+    throw new ApiError(res.status, msg || `HTTP ${res.status}`, parseErrorCode(text));
   }
   const bodyText = await res.text();
   try {
@@ -80,8 +102,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+/** Free-verified models for the Chat selector, preceded by the automatic option (contracts C3). */
+export async function listChatModels(): Promise<ModelOption[]> {
+  const body = await request<{ data: ModelRow[] }>('/v1/models?ready=true');
+  return toModelOptions(body.data ?? []);
+}
+
 export const api = {
-  getAuthStatus: () => request<{ authRequired: boolean }>('/api/auth/status'),
+  getAuthStatus: () => request<AuthStatus>('/api/auth/status'),
+  createFirstRunToken: () => request<FirstRunTokenResponse>('/api/auth/first-run-token', { method: 'POST' }),
   getSummary: () => request<DashboardSummary>('/api/dashboard/summary'),
   getQuotas: () =>
     request<{ quotas: QuotaSnapshot[]; quarantines: unknown[] }>('/api/dashboard/quotas'),

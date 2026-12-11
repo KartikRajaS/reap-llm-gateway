@@ -194,6 +194,11 @@ export interface ICacheyStore {
   // Scoped Agent Keys & Daily Budgets
   getScopedAgentKeys(): Promise<ScopedAgentKey[]>;
   saveScopedAgentKeys(keys: ScopedAgentKey[]): Promise<void>;
+  /**
+   * Atomically store the first admin key, only when no scoped key exists (enabled or not)
+   * and no legacy gateway key is configured. Returns 'exists' without writing otherwise.
+   */
+  createFirstAdminKeyIfNone(entry: ScopedAgentKey): Promise<'created' | 'exists'>;
   checkAndConsumeAgentBudget(params: {
     keyId: string;
     dailyRequestLimit: number | null;

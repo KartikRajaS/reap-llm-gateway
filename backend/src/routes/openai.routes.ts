@@ -140,6 +140,9 @@ export function createOpenAIRoutes(deps: {
           weight: m.weight,
           capabilities: m.capabilities,
           trains_on_prompts: p.trainsOnPrompts,
+          cost_tier: m.costTier ?? null,
+          free_verified: m.isFreeVerified === true,
+          context_window: m.contextWindow ?? null,
         });
       }
 

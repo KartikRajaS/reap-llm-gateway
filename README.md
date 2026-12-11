@@ -11,6 +11,7 @@ The repository also includes the **Free LLM API Competitive Intelligence CLI** (
 - [Quick Start](#quick-start)
 - [Gateway Configuration Variables (`.env`)](#gateway-configuration-variables-env)
 - [API Endpoints, Routing Profiles & Headers](#api-endpoints-routing-profiles--headers)
+- [Chat](#chat)
 - [Coding Agent Configuration & Variable Setup](#coding-agent-configuration--variable-setup)
   - [Shared Environment Variables](#shared-environment-variables)
   - [1. GitHub Copilot (Copilot CLI & VS Code Custom Endpoint)](#1-github-copilot-copilot-cli--vs-code-custom-endpoint)
@@ -43,7 +44,25 @@ The repository also includes the **Free LLM API Competitive Intelligence CLI** (
    - **Dashboard & Settings UI**: `http://localhost:3000` (nginx also proxies `/v1/`, `/api/`, `/mcp`, `/health`, `/healthz`, `/readyz` to the gateway)
    - **Gateway API Base URL**: `http://localhost:4000` (OpenAI base URL: `http://localhost:4000/v1`, Anthropic base URL: `http://localhost:4000`, MCP HTTP: `http://localhost:4000/mcp`)
 
-> **Authentication note:** When `GATEWAY_API_KEYS` is empty and no `ScopedAgentKey` is active in **Settings**, the gateway runs in **open local access** mode—any non-empty placeholder token (e.g., `reap-local-key` or `sk-dummy`) is accepted by coding agents. Once you configure `GATEWAY_API_KEYS` or create a **Scoped Agent Key**, pass that exact token via `Authorization: Bearer <token>` or `x-api-key: <token>`. URL query tokens (`?token=...`) are rejected (`401 query_token_forbidden`).
+> **Authentication note (secure by default):** A fresh install has no keys and **refuses keyless access**: every request without a token gets `401 open_access_disabled`. You have two ways in:
+> 1. **Create an admin token in the console.** Set `ALLOW_OPEN_ACCESS=true` in `.env`, restart, open `http://localhost:3000` from this machine, go to **Settings → Create admin token**, store the token (it is shown once), then remove `ALLOW_OPEN_ACCESS` or leave it `false`.
+> 2. **Set `GATEWAY_API_KEYS`** in `.env` to one or more tokens you generate yourself.
+>
+> While `ALLOW_OPEN_ACCESS=true` and no keys exist, the console shows the banner *"Gateway is unauthenticated — local use only."* Callers from other machines still get `401`. Once a key exists, the opt-in has no effect. Pass a token via `Authorization: Bearer <token>` or `x-api-key: <token>`. URL query tokens (`?token=...`) are rejected (`401 query_token_forbidden`).
+>
+> **Ports:** `docker compose` publishes the console and gateway on `127.0.0.1` only. To expose them on your network, set `BIND_ADDR=0.0.0.0` and configure a key first. Redis is always on `127.0.0.1:6378`.
+
+### Upgrading to secure-by-default
+
+Installs from before this change have no keys and used open access. After upgrading, requests without a token get `401` until you do one of the following:
+
+- **Keyless install, local use only:** add `ALLOW_OPEN_ACCESS=true` to `.env`, run `docker compose up -d`, open `http://localhost:3000` from the same machine, create an admin token in **Settings**, then set `ALLOW_OPEN_ACCESS=false` (or remove it) and restart. Update your coding agents to use the new token.
+- **Production install still on the default `ENCRYPTION_KEY`:** the gateway now refuses to start. Set a unique `ENCRYPTION_KEY` of at least 32 characters in `.env`. Existing encrypted provider keys were encrypted with the default key, so re-enter them in **Settings** after the change if decryption fails.
+- **Install that must stay reachable from the network:** set `GATEWAY_API_KEYS` or create an admin token first, then set `BIND_ADDR=0.0.0.0` and restart.
+
+Audit entries now record the real client address. Forwarding headers from untrusted peers are ignored, so `place.ip` may differ from earlier logs for proxied requests.
+
+**Key rotation:** Admin tokens created in the console are stored as hashes keyed with `ENCRYPTION_KEY`. Changing `ENCRYPTION_KEY` invalidates them. Recover by setting `ALLOW_OPEN_ACCESS=true` locally, then creating a new admin token.
 
 ---
 
@@ -58,8 +77,13 @@ All server variables are defined in `.env.example` and `docker-compose.yml`:
 | `PORT` | `4000` | HTTP port for the Express gateway |
 | `NODE_ENV` | `production` | Runtime environment (`development` / `production`) |
 | `REDIS_URL` | `redis://localhost:6379` | Redis connection string (`redis://redis:6379` inside Docker Compose) |
-| `ENCRYPTION_KEY` | dev default | 32+ character secret for AES-256-GCM encryption of stored provider keys |
-| `GATEWAY_API_KEYS` | *(empty)* | Comma-separated Bearer tokens required on `/v1/*`, `/api/*`, `/mcp`; empty allows open local access |
+| `ENCRYPTION_KEY` | dev default (refused in production) | 32+ character secret for AES-256-GCM encryption of stored provider keys. Production refuses the public default and keys under 32 characters |
+| `GATEWAY_API_KEYS` | *(empty)* | Comma-separated Bearer tokens required on `/v1/*`, `/api/*`, `/mcp` |
+| `ALLOW_OPEN_ACCESS` | `false` | When no keys exist, let **local** callers in without a token. Remote callers always get `401`. Has no effect once any key exists |
+| `TRUSTED_PROXIES` | *(empty; compose: `reap-ui`)* | Peers whose `X-Forwarded-For` is believed. Only list the console proxy |
+| `LOCAL_PEER_HOSTS` | *(empty; compose: `172.31.250.1`)* | Peers that count as local for same-host browser access through Docker: the compose bridge gateway (`172.31.250.1`, pinned by the bundled network). Applies only while `PUBLISHED_BIND_ADDR` is loopback |
+| `PUBLISHED_BIND_ADDR` | *(empty; compose: `${BIND_ADDR}`)* | Address the ports are published on, so the gateway knows whether `LOCAL_PEER_HOSTS` is safe to trust |
+| `BIND_ADDR` | `127.0.0.1` | Compose only: host address for console (3000) and gateway (4000). Redis is always `127.0.0.1` |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Allowed browser origins for the Dashboard/Settings UI |
 | `LOG_RETENTION_MAX` | `5000` | Maximum retained audit log entries |
 | `LOG_REDACT_SECRETS` | `true` | Redacts tokens/secrets from gateway logs |
@@ -122,7 +146,7 @@ Comma-separate multiple keys in any `*_API_KEYS` / `*_API_TOKENS` variable for a
 | OpenAI Model Discovery | `GET http://localhost:4000/v1/models` (append `?ready=true` for active, non-quarantined ready routes only) |
 | Anthropic Messages API | `POST http://localhost:4000/v1/messages` & `POST http://localhost:4000/v1/messages/count_tokens` |
 | MCP Streamable HTTP | `GET` / `POST http://localhost:4000/mcp` |
-| Health & Diagnostics | `GET /health`, `GET /healthz`, `GET /readyz`, `GET /api/auth/status`, `GET /api/diagnostics/doctor` |
+| Health & Diagnostics | `GET /health`, `GET /healthz`, `GET /readyz`, `GET /api/auth/status` (returns `openAccess` and `firstRunAvailable`), `GET /api/diagnostics/doctor` |
 
 ### Single Virtual Selector: `auto`
 
@@ -149,17 +173,46 @@ REAP intentionally exposes **one virtual router selector — `auto`** — instea
 
 ---
 
+## Chat
+
+The web console's **Chat** screen talks to the gateway like any other client, with a model picker, streaming answers, and optional attachments. Conversations are stored only in your browser (IndexedDB) — the gateway never persists chat content.
+
+**Attachments**
+
+- Up to **4 attachments per message**, **10 MB per file**, and **13 MB per message** in total after resizing/encoding. The `/v1` request body limit is **14 MB** to fit one encoded photo.
+- **Images** (JPEG, PNG, WebP, GIF) are downscaled in the browser to a 2048 px long edge and sent as JPEG. GIFs use their first frame.
+- **Files** (`.txt`, `.md`, `.csv`, `.json`, `.pdf`) are read as text in the browser — PDFs use their embedded text layer only (no OCR). File text larger than the selected model's context window is truncated, with a visible marker showing how many characters were dropped. Files with no readable text (for example a scanned PDF) are rejected.
+- A message with both a photo and a file follows the photo rules below.
+
+**Which models can answer photo questions?**
+
+Only free models with vision capability — they are marked `vision` in the model picker. With **Automatic** routing, a message containing a photo is sent only to a vision model; if none is currently available, sending is blocked with an explanation instead of silently dropping the photo. Picking a text-only model while a photo is attached shows the same warning and names the vision models you can switch to.
+
+**Privacy warning**
+
+Some free models may train on your prompts. The picker flags them with a **May train on prompts** badge — this includes the free `google_gemini` models. Check the badge before attaching sensitive files or photos.
+
+**Retention**
+
+Photos and files in a chat are temporary: they live only in your browser and are removed when you close the tab (new browser session) or after 10 days, whichever comes first. Conversation text is kept until you delete the conversation.
+
+**`/v1/models` fields**
+
+Each model entry now also carries `capabilities` (including `vision`), `trains_on_prompts`, `free_verified`, `context_window`, and `cost_tier` — the same signals the Chat picker uses for its badges and truncation estimates.
+
+---
+
 ## Coding Agent Configuration & Variable Setup
 
 > Copy-ready agent snippets are also built directly into the web console under **Settings -> Coding Agent Setup Guide**.
 
 ### Shared Environment Variables
 
-Add a single canonical token in `~/.zshrc` or `~/.bashrc` (use a placeholder such as `reap-local-key` when `GATEWAY_API_KEYS` is unset, or your minted `GATEWAY_API_KEYS` / `ScopedAgentKey` secret):
+Add a single canonical token in `~/.zshrc` or `~/.bashrc`. Use your admin token (created in **Settings**) or a `GATEWAY_API_KEYS` / `ScopedAgentKey` secret. Replace `your-gateway-token` in the examples below with that token. Keyless local use (`ALLOW_OPEN_ACCESS=true`, no keys) accepts any value, but only until the first key exists:
 
 ```bash
 export REAP_BASE_URL="http://localhost:4000/v1"
-export REAP_API_KEY="reap-local-key"
+export REAP_API_KEY="your-gateway-token"
 
 # Generic OpenAI / Anthropic / LiteLLM-compatible defaults
 export OPENAI_BASE_URL="$REAP_BASE_URL"
@@ -182,7 +235,7 @@ export COPILOT_OFFLINE="true"
 export COPILOT_PROVIDER_BASE_URL="http://localhost:4000/v1"
 export COPILOT_PROVIDER_TYPE="openai"                 # "openai" (OpenAI-compatible) or "anthropic"
 export COPILOT_PROVIDER_WIRE_API="completions"        # "completions" (/chat/completions) or "responses" (/responses)
-export COPILOT_PROVIDER_API_KEY="${REAP_API_KEY:-reap-local-key}"
+export COPILOT_PROVIDER_API_KEY="${REAP_API_KEY:-your-gateway-token}"
 export COPILOT_MODEL="auto"
 
 copilot
@@ -194,7 +247,7 @@ To use REAP's Anthropic Messages endpoint with Copilot CLI instead:
 export COPILOT_OFFLINE="true"
 export COPILOT_PROVIDER_BASE_URL="http://localhost:4000"
 export COPILOT_PROVIDER_TYPE="anthropic"
-export COPILOT_PROVIDER_API_KEY="${REAP_API_KEY:-reap-local-key}"
+export COPILOT_PROVIDER_API_KEY="${REAP_API_KEY:-your-gateway-token}"
 export COPILOT_MODEL="auto"
 ```
 
@@ -235,7 +288,7 @@ Modern VS Code Copilot uses the built-in **Custom Endpoint** provider (`Chat: Ma
 You can pass a custom config path via `OPENCODE_CONFIG`, inject JSON inline with `OPENCODE_CONFIG_CONTENT`, and keep your gateway token in `REAP_API_KEY`:
 
 ```bash
-export REAP_API_KEY="reap-local-key"
+export REAP_API_KEY="your-gateway-token"
 export OPENCODE_CONFIG="$HOME/.config/opencode/opencode.json"
 opencode
 ```
@@ -243,7 +296,7 @@ opencode
 Or inline without a config file:
 
 ```bash
-export REAP_API_KEY="reap-local-key"
+export REAP_API_KEY="your-gateway-token"
 export OPENCODE_CONFIG_CONTENT='{"$schema":"https://opencode.ai/config.json","provider":{"local-router":{"npm":"@ai-sdk/openai-compatible","name":"REAP LLM Gateway","options":{"baseURL":"http://localhost:4000/v1","apiKey":"{env:REAP_API_KEY}"},"models":{"auto":{"name":"Auto Router"}}}},"model":"local-router/auto","small_model":"local-router/auto"}'
 ```
 
@@ -284,7 +337,7 @@ export OPENCODE_CONFIG_CONTENT='{"$schema":"https://opencode.ai/config.json","pr
 
 ```bash
 export ANTHROPIC_BASE_URL="http://localhost:4000"
-export ANTHROPIC_AUTH_TOKEN="${REAP_API_KEY:-reap-local-key}"
+export ANTHROPIC_AUTH_TOKEN="${REAP_API_KEY:-your-gateway-token}"
 export ANTHROPIC_MODEL="auto"
 export ANTHROPIC_DEFAULT_OPUS_MODEL="auto"
 export ANTHROPIC_DEFAULT_SONNET_MODEL="auto"
@@ -300,7 +353,7 @@ claude
 {
   "env": {
     "ANTHROPIC_BASE_URL": "http://localhost:4000",
-    "ANTHROPIC_AUTH_TOKEN": "reap-local-key",
+    "ANTHROPIC_AUTH_TOKEN": "your-gateway-token",
     "ANTHROPIC_MODEL": "auto",
     "ANTHROPIC_DEFAULT_OPUS_MODEL": "auto",
     "ANTHROPIC_DEFAULT_SONNET_MODEL": "auto",
@@ -319,7 +372,7 @@ claude
 Modern Codex CLI reads the secret from the env var named by `env_key` (and optionally `CODEX_HOME` if storing config in a custom directory):
 
 ```bash
-export REAP_API_KEY="reap-local-key"
+export REAP_API_KEY="your-gateway-token"
 # Optional: export CODEX_HOME="$HOME/.codex"
 codex
 ```
@@ -344,7 +397,7 @@ env_key = "REAP_API_KEY"
 1. Open **Cursor Settings -> Models**.
 2. Enable **Override OpenAI Base URL** and set:
    - **Base URL**: `http://localhost:4000/v1`
-   - **OpenAI API Key**: `reap-local-key` (or your `GATEWAY_API_KEYS` / `ScopedAgentKey` token)
+   - **OpenAI API Key**: your admin or `GATEWAY_API_KEYS` / `ScopedAgentKey` token
 3. Add the custom model ID: `auto` (REAP automatically selects the best tier/model per prompt).
 
 ---
@@ -357,7 +410,7 @@ Select **API Provider: `OpenAI Compatible`** in extension settings (or profile J
 {
   "apiProvider": "openai",
   "openAiBaseUrl": "http://localhost:4000/v1",
-  "openAiApiKey": "reap-local-key",
+  "openAiApiKey": "your-gateway-token",
   "openAiModelId": "auto",
   "openAiHeaders": {
     "X-Agent-Id": "cline",
@@ -378,7 +431,7 @@ models:
     provider: openai
     model: auto
     apiBase: http://localhost:4000/v1
-    apiKey: reap-local-key
+    apiKey: your-gateway-token
     requestOptions:
       headers:
         X-Agent-Id: continue-dev
@@ -387,7 +440,7 @@ models:
     provider: openai
     model: auto
     apiBase: http://localhost:4000/v1
-    apiKey: reap-local-key
+    apiKey: your-gateway-token
     requestOptions:
       headers:
         X-Agent-Id: continue-dev
@@ -402,7 +455,7 @@ Export `OPENAI_API_BASE` + `OPENAI_API_KEY` (or put them in a `.env` file) and p
 
 ```bash
 export OPENAI_API_BASE="http://localhost:4000/v1"
-export OPENAI_API_KEY="${REAP_API_KEY:-reap-local-key}"
+export OPENAI_API_KEY="${REAP_API_KEY:-your-gateway-token}"
 
 aider --model openai/auto
 ```
@@ -413,12 +466,12 @@ aider --model openai/auto
 
 - **Windsurf / Any OpenAI-Compatible Agent UI**:
   - **Base URL**: `http://localhost:4000/v1`
-  - **API Key**: `reap-local-key` (or your configured gateway token)
+  - **API Key**: `your-gateway-token` (or your configured gateway token)
   - **Model**: `auto` (or optional `chain:<name>` custom fallback chain)
 - **Python / Node.js OpenAI SDK**:
   ```bash
   export OPENAI_BASE_URL="http://localhost:4000/v1"
-  export OPENAI_API_KEY="reap-local-key"
+  export OPENAI_API_KEY="your-gateway-token"
   ```
   ```python
   from openai import OpenAI
@@ -445,7 +498,7 @@ REAP exposes 4 MCP tools: `list_models`, `route_preview`, `ask_model`, and `comp
         "type": "http",
         "url": "http://localhost:4000/mcp",
         "headers": {
-          "Authorization": "Bearer reap-local-key"
+          "Authorization": "Bearer your-gateway-token"
         }
       }
     }
@@ -476,6 +529,23 @@ REAP exposes 4 MCP tools: `list_models`, `route_preview`, `ask_model`, and `comp
 
 ### Settings
 ![Settings](settings.png)
+
+### First run: unauthenticated banner
+Shown while `ALLOW_OPEN_ACCESS=true` and no keys exist. It disappears once an admin token is stored.
+
+![Unauthenticated banner on Settings](docs/screenshots/secure-by-default-banner.png)
+
+### First run: create the admin token
+Settings offers to create the first admin token. The token is shown once; only its hash is stored.
+
+![Create admin token card](docs/screenshots/first-run-token-card.png)
+
+![One-time admin token dialog](docs/screenshots/first-run-token-dialog.png)
+
+The dialog above shows an example placeholder, not a real token.
+
+### Authenticated console
+![Settings after sign-in](docs/screenshots/settings-authenticated.png)
 
 ---
 

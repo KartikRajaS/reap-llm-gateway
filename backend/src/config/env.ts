@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import net from 'net';
 
 dotenv.config();
 
@@ -72,7 +73,78 @@ export interface AppEnv {
   lmStudioBaseUrl: string;
   llamaCppEnabled: boolean;
   llamaCppBaseUrl: string;
+  allowOpenAccess: boolean;
+  trustedProxies: string[];
+  localPeerHosts: string[];
+  publishedBindAddr: string;
 }
+
+export const MIN_ENCRYPTION_KEY_LENGTH = 32;
+
+const PEER_HOST_RE = /^[a-z0-9.-]+$/i;
+
+/** True for an IP, an IP/CIDR with a valid prefix, or a hostname. Mirrors PeerSet's accepted forms. */
+export function isValidPeerEntry(entry: string): boolean {
+  if (entry.includes('/')) {
+    const [ip, bits] = entry.split('/');
+    if (!net.isIP(ip) || !/^\d+$/.test(bits ?? '')) return false;
+    const prefix = Number(bits);
+    return prefix <= (net.isIPv6(ip) ? 128 : 32);
+  }
+  return net.isIP(entry) !== 0 || PEER_HOST_RE.test(entry);
+}
+
+/** Startup check for peer lists. Throws naming the variable and the bad entry. No DNS lookups here. */
+export function assertPeerListSyntax(config: Pick<AppEnv, 'trustedProxies' | 'localPeerHosts'>): void {
+  const lists: Array<[string, string[]]> = [
+    ['TRUSTED_PROXIES', config.trustedProxies],
+    ['LOCAL_PEER_HOSTS', config.localPeerHosts],
+  ];
+  for (const [name, entries] of lists) {
+    for (const entry of entries) {
+      if (!isValidPeerEntry(entry)) {
+        throw new Error(`${name} has an invalid entry "${entry}". Use an IP, a CIDR or a hostname.`);
+      }
+    }
+  }
+}
+
+/**
+ * Startup secret guard. Production must refuse the public default key and short keys.
+ * Returns warnings for non-fatal conditions. Throws Error with an operator-facing message on fatal ones.
+ */
+export function assertStartupSecrets(config: Pick<AppEnv, 'nodeEnv' | 'encryptionKey' | 'allowOpenAccess'>): {
+  warnings: string[];
+} {
+  const warnings: string[] = [];
+  const isProduction = config.nodeEnv === 'production';
+  const isDefault = config.encryptionKey === DEFAULT_DEV_ENCRYPTION_KEY;
+  const isShort = config.encryptionKey.length < MIN_ENCRYPTION_KEY_LENGTH;
+
+  if (isProduction) {
+    if (isDefault) {
+      throw new Error(
+        'ENCRYPTION_KEY is the public development default. Set a unique secret of at least 32 characters.',
+      );
+    }
+    if (isShort) {
+      throw new Error(
+        `ENCRYPTION_KEY must be at least 32 characters (got ${config.encryptionKey.length}).`,
+      );
+    }
+    if (config.allowOpenAccess) {
+      warnings.push(
+        'ALLOW_OPEN_ACCESS=true in production: callers on this machine get admin rights without a token.',
+      );
+    }
+  } else if (isDefault || isShort) {
+    warnings.push(
+      'ENCRYPTION_KEY is the default or shorter than 32 characters; this is unsafe outside development.',
+    );
+  }
+  return { warnings };
+}
+
 
 export const env: AppEnv = {
   port: parsePort(process.env.PORT, 4000),
@@ -124,4 +196,8 @@ export const env: AppEnv = {
   lmStudioBaseUrl: process.env.LM_STUDIO_BASE_URL || 'http://host.docker.internal:1234/v1',
   llamaCppEnabled: parseBool(process.env.LLAMA_CPP_ENABLED, false),
   llamaCppBaseUrl: process.env.LLAMA_CPP_BASE_URL || 'http://host.docker.internal:8080/v1',
+  allowOpenAccess: ['true', '1'].includes((process.env.ALLOW_OPEN_ACCESS || '').trim().toLowerCase()),
+  trustedProxies: parseCsv(process.env.TRUSTED_PROXIES),
+  localPeerHosts: parseCsv(process.env.LOCAL_PEER_HOSTS),
+  publishedBindAddr: (process.env.PUBLISHED_BIND_ADDR || '').trim(),
 };

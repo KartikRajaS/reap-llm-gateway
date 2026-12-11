@@ -1,3 +1,4 @@
+import { openAccessApp } from './helpers/openAccessApp';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -163,7 +164,7 @@ describe('Multi-Protocol API Surface, Output Normalization & Health Probes (US3)
     expect(anthJson.content.some((c: { type: string }) => c.type === 'tool_use')).toBe(true);
 
     // End-to-end HTTP test via createGatewayApp
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     const srv = await startTestServer(gw.app);
     try {
       const sseUpstream = new ReadableStream<Uint8Array>({
@@ -245,7 +246,7 @@ describe('Multi-Protocol API Surface, Output Normalization & Health Probes (US3)
     expect(respJson.output_text).toBe('Codex OK');
     expect(typeof canonicalToResponsesSse).toBe('function');
 
-    const gw = createGatewayApp(store);
+    const gw = openAccessApp(store);
     const srv = await startTestServer(gw.app);
     try {
       const sseUpstream = new ReadableStream<Uint8Array>({

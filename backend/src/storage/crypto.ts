@@ -90,7 +90,7 @@ export function generateScopedAgentToken(pepper = env.encryptionKey): {
   maskedPreview: string;
 } {
   const id = `rk_${crypto.randomBytes(6).toString('hex')}`;
-  const rawToken = `reap_${crypto.randomBytes(24).toString('base64url')}`;
+  const rawToken = `reap_${crypto.randomBytes(32).toString('base64url')}`;
   return {
     id,
     rawToken,

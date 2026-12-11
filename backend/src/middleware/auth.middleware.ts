@@ -1,6 +1,12 @@
 import { NextFunction, Request, Response } from 'express';
 import { ICacheyStore } from '../storage/cachey.interface';
 import { constantTimeVerifyToken } from '../storage/crypto';
+import {
+  AccessPolicy,
+  defaultClientAddress,
+  isLocalCaller,
+  ResolvedPeers,
+} from './clientAddress';
 
 export interface AuthContext {
   authenticated: boolean;
@@ -121,10 +127,24 @@ function isBudgetedInferenceRequest(req: Request): boolean {
  * Constant-time Gateway Bearer Auth + ScopedAgentKey RBAC & daily budget enforcement.
  * Prohibits raw ?token= query-string authentication so secrets never leak in URL logs.
  */
+export interface AuthMiddlewareOptions {
+  policy: AccessPolicy;
+  peers: ResolvedPeers;
+  /** Called on refusals so they can be audited. Receives the error code only, never a token. */
+  onRefusal?: (code: string, req: Request) => void;
+}
+
+export function clientAddressFor(req: Request, policy: AccessPolicy): string {
+  return policy.resolveClientAddress ? policy.resolveClientAddress(req) : defaultClientAddress(req);
+}
+
 export function createAuthMiddleware(
   store: ICacheyStore,
   externalHook?: ExternalAuthHook,
+  options?: AuthMiddlewareOptions,
 ) {
+  const policy = options?.policy;
+  const peers = options?.peers;
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (req.authContext) {
@@ -161,7 +181,25 @@ export function createAuthMiddleware(
       const configuredKeys = settings?.security.gatewayApiKeys || [];
       const activeScoped = scopedKeys.filter((k) => k.enabled);
 
-      if (configuredKeys.length === 0 && activeScoped.length === 0) {
+      // Any scoped key entry, enabled or not, counts as a key (same rule as first-run and status).
+      if (configuredKeys.length === 0 && scopedKeys.length === 0) {
+        const local =
+          policy && peers
+            ? policy.allowOpenAccess &&
+              isLocalCaller(clientAddressFor(req, policy), policy, peers.localPeers)
+            : false;
+        if (!local) {
+          options?.onRefusal?.('open_access_disabled', req);
+          res.status(401).json({
+            error: {
+              message:
+                'Unauthorized: no gateway keys are configured and open access is not allowed for this caller. Set ALLOW_OPEN_ACCESS=true and use the console from this machine to create an admin token.',
+              type: 'authentication_error',
+              code: 'open_access_disabled',
+            },
+          });
+          return;
+        }
         req.authContext = {
           authenticated: true,
           subject: 'local-open-access',
@@ -264,7 +302,8 @@ export function createAuthMiddleware(
         authenticated: true,
         subject: matchedScoped.id,
         keyId: matchedScoped.id,
-        roles: [matchedScoped.role],
+        // Admin scoped keys can also call inference routes (secure-by-default FR-011).
+        roles: matchedScoped.role === 'admin' ? ['admin', 'agent'] : [matchedScoped.role],
         tokenLabel: matchedScoped.label,
         requirePrivacy: matchedScoped.requirePrivacy,
       };

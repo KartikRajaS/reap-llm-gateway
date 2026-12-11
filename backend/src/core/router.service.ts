@@ -2208,7 +2208,12 @@ export class RouterService {
     // Apply `auto`'s dynamically chosen strategy cleanly
     if (strategy === 'vision' || hasImages) {
       const vis = eligibleModels.filter((m) => m.capabilities?.vision);
-      if (vis.length > 0) eligibleModels = vis;
+      if (vis.length > 0) {
+        eligibleModels = vis;
+      } else if (hasImages) {
+        // Never send image parts to a text-only model: fail instead (feature 004, FR-011).
+        eligibleModels = [];
+      }
     } else if (strategy === 'reasoning') {
       const rsn = eligibleModels.filter((m) => m.capabilities?.reasoning);
       if (rsn.length > 0) eligibleModels = rsn;

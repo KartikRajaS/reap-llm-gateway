@@ -18,9 +18,16 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]'],
 ];
 
+/** Inline media (e.g. photos sent by the Chat console) must never reach logs: keep type and size only. */
+const DATA_URI_PATTERN = /data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)/gi;
+
 export function redactSecretsInText(input: string): string {
   if (typeof input !== 'string') return '';
-  let out = input;
+  let out = input.replace(
+    DATA_URI_PATTERN,
+    (_m, type: string, payload: string) =>
+      `[data:${type};base64, ~${Math.floor((payload.length * 3) / 4)} bytes omitted]`,
+  );
   for (const [pattern, replacement] of SECRET_PATTERNS) {
     out = out.replace(pattern, replacement);
   }

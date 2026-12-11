@@ -153,7 +153,7 @@ export const AgentSetupModal: React.FC<Props> = ({
 
   if (!open) return null;
 
-  const token = gatewayTokenHint || 'reap-local-key';
+  const token = gatewayTokenHint || 'your-gateway-token';
   const current = SNIPPETS.find((s) => s.id === activeTab) || SNIPPETS[0];
   const text = current.code(token);
 

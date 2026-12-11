@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, LayoutDashboard, Lock, LogOut, Settings, ShieldCheck } from 'lucide-react';
-import { getStoredGatewayToken, setStoredGatewayToken } from './api/client';
+import { KeyRound, LayoutDashboard, Lock, LogOut, MessageSquare, Settings, ShieldCheck } from 'lucide-react';
+import { api, AuthStatus, getStoredGatewayToken, setStoredGatewayToken } from './api/client';
+import { UnauthenticatedBanner } from './components/UnauthenticatedBanner';
+import { ChatPage } from './pages/ChatPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { SettingsPage } from './pages/SettingsPage';
 
-type Screen = 'dashboard' | 'settings';
+type Screen = 'dashboard' | 'settings' | 'chat';
 
 function getScreenFromPathname(pathname: string): Screen {
   const normalized = pathname.replace(/\/+$/, '') || '/';
   if (normalized === '/settings') return 'settings';
+  if (normalized === '/chat') return 'chat';
   return 'dashboard';
 }
 
@@ -22,6 +25,32 @@ export function App() {
   const [hasStoredToken, setHasStoredToken] = useState<boolean>(() =>
     Boolean(getStoredGatewayToken()),
   );
+  const [authStatus, setAuthStatus] = useState<AuthStatus>({ openAccess: false, firstRunAvailable: false });
+  const [settingsEpoch, setSettingsEpoch] = useState(0);
+
+  const refreshAuthStatus = useCallback(() => {
+    api
+      .getAuthStatus()
+      .then(setAuthStatus)
+      .catch(() => {
+        // Status is advisory; keep the last known value.
+      });
+  }, []);
+
+  useEffect(() => {
+    refreshAuthStatus();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refreshAuthStatus();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [refreshAuthStatus]);
+
+  const handleFirstRunStored = (rawToken: string) => {
+    setStoredGatewayToken(rawToken);
+    setHasStoredToken(true);
+    refreshAuthStatus();
+    setSettingsEpoch((n) => n + 1);
+  };
 
   useEffect(() => {
     const handlePopState = () => {
@@ -42,7 +71,7 @@ export function App() {
 
   const navigateTo = useCallback((nextScreen: Screen) => {
     setScreen(nextScreen);
-    const targetPath = nextScreen === 'settings' ? '/settings' : '/';
+    const targetPath = nextScreen === 'settings' ? '/settings' : nextScreen === 'chat' ? '/chat' : '/';
     if (window.location.pathname !== targetPath) {
       window.history.pushState({ screen: nextScreen }, '', targetPath);
     }
@@ -75,7 +104,7 @@ export function App() {
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-slate-950 text-slate-100">
-      {/* Top Navigation Bar strictly switching between Dashboard & Settings */}
+      {/* Top Navigation Bar switching between Dashboard, Settings & Chat */}
       <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3">
           <div className="flex items-center gap-3">
@@ -126,6 +155,18 @@ export function App() {
                 <Settings className="h-3.5 w-3.5" />
                 Settings
               </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('chat')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 min-h-10 py-1.5 text-sm font-semibold transition-colors ${
+                  screen === 'chat'
+                    ? 'bg-slate-800 text-ink-1 shadow'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                Chat
+              </button>
             </nav>
 
             {hasStoredToken && (
@@ -155,15 +196,21 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 sm:px-6 py-6">
+        {authStatus.openAccess && <UnauthenticatedBanner />}
         {screen === 'dashboard' ? (
           <DashboardPage
             onNavigateToSettings={handleNavigateToSettings}
             onAuthRequired={() => setAuthModalOpen(true)}
           />
+        ) : screen === 'chat' ? (
+          <ChatPage onAuthRequired={() => setAuthModalOpen(true)} />
         ) : (
           <SettingsPage
+            key={settingsEpoch}
             highlightedProviderId={highlightedProvider}
             onAuthRequired={() => setAuthModalOpen(true)}
+            firstRunAvailable={authStatus.firstRunAvailable}
+            onFirstRunStored={handleFirstRunStored}
           />
         )}
       </main>
@@ -180,6 +227,9 @@ export function App() {
             </div>
             <p className="text-xs text-slate-400">
               This gateway has <code className="font-mono text-slate-200">GATEWAY_API_KEYS</code> or scoped agent tokens enabled. Enter a valid Bearer token (admin role required for Settings) to access the console.
+            </p>
+            <p className="text-xs text-slate-400">
+              No keys are configured yet? Either set <code className="font-mono text-slate-200">ALLOW_OPEN_ACCESS=true</code> and open the console from this machine to create an admin token, or paste an existing token here.
             </p>
             <input
               type="password"

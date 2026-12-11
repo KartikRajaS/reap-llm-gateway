@@ -14,6 +14,13 @@ import { RouterService } from './core/router.service';
 import { ValidatorService } from './core/validator.service';
 import { agentContextMiddleware } from './middleware/agentContext.middleware';
 import {
+  AccessPolicy,
+  buildAccessPolicyFromEnv,
+  createResolvedPeers,
+  ResolvedPeers,
+} from './middleware/clientAddress';
+import { authStatusHandler, firstRunTokenHandler } from './routes/auth.routes';
+import {
   createAuthMiddleware,
   ExternalAuthHook,
   requireAdminRole,
@@ -43,14 +50,18 @@ export interface GatewayContainer {
   diagnosticsService: DiagnosticsService;
   responseCache: ResponseCacheService;
   mcpDispatcher: McpToolDispatcher;
+  accessPeers: ResolvedPeers;
 }
 
 export function createGatewayApp(
   store: ICacheyStore,
-  options?: { externalAuthHook?: ExternalAuthHook },
+  options?: { externalAuthHook?: ExternalAuthHook; accessPolicy?: AccessPolicy },
 ): GatewayContainer {
   const app = express();
-  app.set('trust proxy', true);
+  const accessPolicy = options?.accessPolicy ?? buildAccessPolicyFromEnv();
+  const accessPeers = createResolvedPeers(accessPolicy);
+  // Believe X-Forwarded-For only when the direct peer is a named trusted proxy (secure-by-default FR-005).
+  app.set('trust proxy', (address: string) => accessPeers.trustedProxies.matches(address));
 
   applySecurityMiddleware(app);
 
@@ -69,7 +80,17 @@ export function createGatewayApp(
   const diagnosticsService = new DiagnosticsService(store, auditLogger);
   const mcpDispatcher = new McpToolDispatcher(store, routerService, quotaService);
 
-  const authMiddleware = createAuthMiddleware(store, options?.externalAuthHook);
+  const authMiddleware = createAuthMiddleware(store, options?.externalAuthHook, {
+    policy: accessPolicy,
+    peers: accessPeers,
+    onRefusal: (code, req) =>
+      auditLogger.logSystem('warn', 'Gateway request refused', {
+        code,
+        method: req.method,
+        path: req.path,
+      }),
+  });
+  const authRouteDeps = { store, policy: accessPolicy, peers: accessPeers, auditLogger };
 
   app.get(
     '/health',
@@ -124,18 +145,11 @@ export function createGatewayApp(
     }),
   );
 
-  app.get(
-    '/api/auth/status',
-    asyncHandler(async (_req: Request, res: Response) => {
-      const [settings, scopedKeys] = await Promise.all([
-        store.getGatewaySettings(),
-        store.getScopedAgentKeys(),
-      ]);
-      const authRequired =
-        (settings?.security.gatewayApiKeys.length || 0) > 0 ||
-        scopedKeys.some((k) => k.enabled);
-      res.json({ authRequired });
-    }),
+  app.get('/api/auth/status', asyncHandler(authStatusHandler(authRouteDeps)));
+  app.post(
+    '/api/auth/first-run-token',
+    authMiddleware,
+    asyncHandler(firstRunTokenHandler(authRouteDeps)),
   );
 
   app.use('/v1', authMiddleware, agentContextMiddleware);
@@ -227,5 +241,6 @@ export function createGatewayApp(
     diagnosticsService,
     responseCache,
     mcpDispatcher,
+    accessPeers,
   };
 }

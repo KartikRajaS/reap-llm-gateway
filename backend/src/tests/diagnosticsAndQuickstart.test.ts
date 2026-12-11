@@ -1,3 +1,4 @@
+import { openAccessApp } from './helpers/openAccessApp';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -77,7 +78,7 @@ describe('Diagnostics, Conformance Canaries & Quickstart Scenarios (US5 / T076)'
   });
 
   it('produces actionable doctor report with 90-day rotation, QUOTA_EXHAUSTED & Cloudflare ID alerts', async () => {
-    const container = createGatewayApp(store);
+    const container = openAccessApp(store);
     const srv = await startTestServer(container.app);
 
     try {
@@ -122,7 +123,7 @@ describe('Diagnostics, Conformance Canaries & Quickstart Scenarios (US5 / T076)'
   });
 
   it('executes <=16-token conformance canaries without saving prompts or outputs', async () => {
-    const container = createGatewayApp(store);
+    const container = openAccessApp(store);
     const srv = await startTestServer(container.app);
 
     try {

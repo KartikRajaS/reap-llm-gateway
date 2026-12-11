@@ -244,6 +244,23 @@ end
 return redis.call('DECR', KEYS[1])
 `;
 
+// KEYS[1] = scoped agent key list (JSON array), KEYS[2] = gateway settings (JSON). ARGV[1] = JSON array with the new key.
+export const CREATE_FIRST_ADMIN_KEY_LUA = `
+local existing = redis.call('GET', KEYS[1])
+if existing and #cjson.decode(existing) > 0 then
+  return 'exists'
+end
+local settingsRaw = redis.call('GET', KEYS[2])
+if settingsRaw then
+  local settings = cjson.decode(settingsRaw)
+  if settings.security and settings.security.gatewayApiKeys and #settings.security.gatewayApiKeys > 0 then
+    return 'exists'
+  end
+end
+redis.call('SET', KEYS[1], ARGV[1])
+return 'created'
+`;
+
 const AGENT_BUDGET_LUA = `
 local reqLimit = tonumber(ARGV[1])
 local tokLimit = tonumber(ARGV[2])
@@ -853,6 +870,17 @@ export class RedisCacheyStore implements ICacheyStore {
 
   async saveScopedAgentKeys(keys: ScopedAgentKey[]): Promise<void> {
     await this.redis.set(KEYS.AGENT_KEYS, JSON.stringify(keys));
+  }
+
+  async createFirstAdminKeyIfNone(entry: ScopedAgentKey): Promise<'created' | 'exists'> {
+    const res = (await this.redis.eval(
+      CREATE_FIRST_ADMIN_KEY_LUA,
+      2,
+      KEYS.AGENT_KEYS,
+      KEYS.SETTINGS,
+      JSON.stringify([entry]),
+    )) as string;
+    return res === 'created' ? 'created' : 'exists';
   }
 
   async checkAndConsumeAgentBudget(params: {
