@@ -115,7 +115,11 @@ export function createDashboardRoutes(deps: {
         pageSize,
       });
 
-      res.json(result);
+      // The console polls this list, so keep bodies out of it; GET /logs/:id returns the full entry.
+      res.json({
+        ...result,
+        items: result.items.map((item) => ({ ...item, prompt: null, output: null })),
+      });
     }),
   );
 

@@ -262,7 +262,7 @@ describe('Response Cache, Coalescing, Log Replay & Shared MCP Server (US6)', () 
             name: 'compare_models',
             arguments: {
               prompt: 'Write a 1-line greeting',
-              models: ['groq/openai/gpt-oss-120b', 'nvidia_nim/deepseek-ai/deepseek-r1'],
+              models: ['groq/openai/gpt-oss-120b', 'nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b'],
             },
           },
         }),

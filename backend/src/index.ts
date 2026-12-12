@@ -33,6 +33,9 @@ function migrateSettingsWithDefaults(
   return { settings: merged, changed };
 }
 
+/** Built-in providers removed because their free tier now requires payment. */
+const RETIRED_PROVIDER_IDS = new Set<string>(['sambanova', 'mistral', 'mistral_codestral']);
+
 export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
   const now = Date.now();
   const maxSaneExpiryMs = now + 2 * 86_400_000;
@@ -79,6 +82,10 @@ export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
     providers = seedProviders;
     await store.saveProviders(providers);
   } else {
+    const seedIds = new Set(seedProviders.map((p) => p.id));
+    const storedCount = providers.length;
+    // Drop built-in providers that were removed from the catalog; keep user-defined ones.
+    providers = providers.filter((p) => p.custom || seedIds.has(p.id));
     const existingIds = new Set(providers.map((p) => p.id));
     const upgraded = providers.map((p) => {
       const normalized = normalizeProviderDefaults(p);
@@ -95,7 +102,8 @@ export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
       }
       return normalized;
     });
-    let changed = JSON.stringify(upgraded) !== JSON.stringify(providers);
+    let changed =
+      providers.length !== storedCount || JSON.stringify(upgraded) !== JSON.stringify(providers);
     for (const sp of seedProviders) {
       if (!existingIds.has(sp.id)) {
         upgraded.push(sp);
@@ -119,6 +127,7 @@ export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
     const existingKeys = new Set(models.map((m) => `${m.providerId}:${m.id}`));
     const upgradedModels = models
       .filter((m) => !quarantinedModelKeys.has(`model:${m.providerId}:${m.id}`))
+      .filter((m) => !RETIRED_PROVIDER_IDS.has(m.providerId))
       .map((m) => {
       const normalized = normalizeCatalogModelDefaults(m, providerTierMap.get(m.providerId));
       const seed = seedModelMap.get(`${normalized.providerId}:${normalized.id}`);

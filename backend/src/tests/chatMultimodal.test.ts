@@ -105,7 +105,7 @@ describe('Chat console backend support (feature 004)', () => {
           expect(typeof row.free_verified).toBe('boolean');
           expect(row.context_window === null || typeof row.context_window === 'number').toBe(true);
         }
-        const gemini = catalogRows.find((r) => r.id === 'gemini-2.5-flash');
+        const gemini = catalogRows.find((r) => r.id === 'gemini-3.5-flash-lite');
         expect(gemini).toMatchObject({ free_verified: true, cost_tier: 'free_permanent' });
         expect((gemini as { capabilities: { vision?: boolean } }).capabilities.vision).toBe(true);
       } finally {

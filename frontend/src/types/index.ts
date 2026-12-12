@@ -5,7 +5,6 @@ export type BuiltInProviderId =
   | 'openrouter'
   | 'bazaarlink'
   | 'cloudflare_ai'
-  | 'sambanova'
   | 'zai_glm'
   | 'cohere'
   | 'huggingface_router'
@@ -14,8 +13,6 @@ export type BuiltInProviderId =
   | 'ollama_local'
   | 'lm_studio'
   | 'llama_cpp'
-  | 'mistral'
-  | 'mistral_codestral'
   | 'cerebras'
   | 'xai_grok';
 

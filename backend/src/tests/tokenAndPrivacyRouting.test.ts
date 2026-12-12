@@ -96,11 +96,8 @@ describe('Token normalization, OpenRouter ZDR gating & retired NIM model', () =>
     expect(isStrictlyFreeModel(byId.get('bazaarlink')!, { id: 'deepseek/deepseek-flash-free' })).toBe(true);
   });
 
-  it('marks retired nvidia/llama-3.1-nemotron-70b-instruct disabled and deprecated', () => {
-    const retired = getSeedModels().find((m) => m.id === 'nvidia/llama-3.1-nemotron-70b-instruct');
-    expect(retired).toBeDefined();
-    expect(retired?.enabled).toBe(false);
-    expect(retired?.deprecated).toBe(true);
+  it('does not seed retired nvidia/llama-3.1-nemotron-70b-instruct', () => {
+    expect(getSeedModels().some((m) => m.id === 'nvidia/llama-3.1-nemotron-70b-instruct')).toBe(false);
   });
 
   it('only forces OpenRouter ZDR when privacy is explicitly required (requirePrivacy)', async () => {

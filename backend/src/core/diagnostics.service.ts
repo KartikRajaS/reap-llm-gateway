@@ -201,7 +201,7 @@ export class DiagnosticsService {
           ? 'Provider free tier is deprecated upstream; consider disabling to prevent failed failover hops.'
           : 'Deprecated provider disabled by default.',
         remediation: provider.enabled
-          ? 'Disable deprecated provider or switch traffic to Groq, Gemini, SambaNova, or OpenRouter.'
+          ? 'Disable deprecated provider or switch traffic to Groq, Gemini, NVIDIA NIM, or OpenRouter.'
           : undefined,
         evidenceUrl: provider.evidenceUrl,
         keyWarnings,

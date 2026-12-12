@@ -300,6 +300,7 @@ function currentMinuteBucket(nowMs: number): { bucket: number; ttlSec: number; r
 }
 
 const BATCH_CHUNK_SIZE = 500;
+const LOG_SCAN_CHUNK_SIZE = 10;
 
 export class RedisCacheyStore implements ICacheyStore {
   private redis: Redis;
@@ -975,19 +976,37 @@ export class RedisCacheyStore implements ICacheyStore {
     const page = Math.max(1, filter.page || 1);
     const pageSize = Math.min(100, Math.max(1, filter.pageSize || 25));
 
-    const ids = await this.redis.zrevrange(KEYS.LOGS_INDEX, 0, 999);
-    if (ids.length === 0) {
-      return { items: [], total: 0, page, pageSize };
-    }
-
-    const raws = await this.batchedHmget(KEYS.LOGS_DATA, ids);
-    const entries: AuditLogEntry[] = [];
-    for (const raw of raws) {
-      if (raw) entries.push(JSON.parse(raw) as AuditLogEntry);
-    }
-
+    const start = (page - 1) * pageSize;
     const searchLower = filter.search?.trim().toLowerCase();
-    const filtered = entries.filter((item) => {
+    const hasFilter = Boolean(
+      filter.agentId ||
+        filter.providerId ||
+        filter.modelId ||
+        filter.severity ||
+        filter.statusCode ||
+        searchLower,
+    );
+
+    // Entries hold full prompts (hundreds of KB each), so never load more than a small batch at once.
+    const loadEntries = async (ids: string[]): Promise<AuditLogEntry[]> => {
+      if (ids.length === 0) return [];
+      const raws = await this.redis.hmget(KEYS.LOGS_DATA, ...ids);
+      return raws.flatMap((raw) => (raw ? [JSON.parse(raw) as AuditLogEntry] : []));
+    };
+
+    if (!hasFilter) {
+      const [total, ids] = await Promise.all([
+        this.redis.zcard(KEYS.LOGS_INDEX),
+        this.redis.zrevrange(KEYS.LOGS_INDEX, start, start + pageSize - 1),
+      ]);
+      const items: AuditLogEntry[] = [];
+      for (let i = 0; i < ids.length; i += LOG_SCAN_CHUNK_SIZE) {
+        items.push(...(await loadEntries(ids.slice(i, i + LOG_SCAN_CHUNK_SIZE))));
+      }
+      return { items, total, page, pageSize };
+    }
+
+    const matches = (item: AuditLogEntry): boolean => {
       if (filter.agentId && item.agentId !== filter.agentId) return false;
       if (filter.providerId && item.providerId !== filter.providerId) return false;
       if (filter.modelId && item.modelId !== filter.modelId) return false;
@@ -998,15 +1017,19 @@ export class RedisCacheyStore implements ICacheyStore {
         if (!hay.includes(searchLower)) return false;
       }
       return true;
-    });
-
-    const start = (page - 1) * pageSize;
-    return {
-      items: filtered.slice(start, start + pageSize),
-      total: filtered.length,
-      page,
-      pageSize,
     };
+
+    const ids = await this.redis.zrevrange(KEYS.LOGS_INDEX, 0, 999);
+    const items: AuditLogEntry[] = [];
+    let total = 0;
+    for (let i = 0; i < ids.length; i += LOG_SCAN_CHUNK_SIZE) {
+      for (const entry of await loadEntries(ids.slice(i, i + LOG_SCAN_CHUNK_SIZE))) {
+        if (!matches(entry)) continue;
+        if (total >= start && items.length < pageSize) items.push(entry);
+        total += 1;
+      }
+    }
+    return { items, total, page, pageSize };
   }
 
   async getAuditLogById(id: string): Promise<AuditLogEntry | null> {

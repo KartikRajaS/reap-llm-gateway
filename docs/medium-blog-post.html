@@ -1,0 +1,178 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Medium paste version</title><style>body{max-width:720px;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif}img{max-width:100%}pre{background:#f2f2f2;padding:16px;overflow:auto;font-size:14px}</style></head><body>
+<h1>Stop Juggling Free LLM API Keys: One Endpoint for Every Coding Agent</h1>
+<h3>How to pool free AI tokens from Gemini, Groq, NVIDIA, OpenRouter and your own laptop behind a single self-hosted gateway</h3>
+<p>Your coding agent is halfway through a refactor. It has read the files, made a plan and edited three of them. Then:</p>
+<pre><code>429 Too Many Requests
+</code></pre>
+<p>You have hit the free-tier limit. So you find another provider, create another key, change the base URL, pick a different model name and start again. An hour later, that one runs out too.</p>
+<p>The annoying part is that you probably weren&#39;t out of free tokens. You were out of free tokens <em>at one provider</em>, while the others sat idle.</p>
+<p>That&#39;s why I built <strong>REAP LLM Gateway</strong>. It runs on your machine, holds your free-tier keys, and gives every tool you use one URL and one model name: <code>auto</code>.</p>
+<p>In this guide, you&#39;ll set it up, connect your coding agents, and learn how many free tokens you can really expect.</p>
+<p><img src="medium-images/1-dashboard.png" alt="REAP LLM Gateway dashboard showing capacity, usage and reliability"></p>
+<hr>
+<h2>How many free tokens are we talking about?</h2>
+<p>You&#39;ve seen the headlines promising billions. Here is where that kind of number comes from.</p>
+<p>REAP&#39;s catalog lists Gemini 3.1 Flash Lite and Gemini 3.5 Flash Lite at 500 free requests per day each, with a limit of 250,000 tokens per minute. Send the largest possible prompt every time, and the math looks like this:</p>
+<pre><code>2 models × 500 requests × 250,000 tokens = 250 million tokens/day
+250 million × 30 days                    = 7.5 billion tokens/month
+</code></pre>
+<p>It&#39;s a real ceiling, but you won&#39;t get near it. Nobody sends a 250,000-token prompt a thousand times a day. At a more ordinary 10,000 tokens per request, the same two models give you:</p>
+<pre><code>1,000 requests × 10,000 tokens × 30 days = 300 million tokens/month
+</code></pre>
+<p>That is still a lot of free AI from one provider. But notice what runs out first: <strong>requests, not tokens</strong>. Coding agents make many small calls, so adding providers helps more than chasing a bigger token number.</p>
+<p>Limits change often, so check each provider&#39;s page before relying on these.</p>
+<hr>
+<h2>Does it actually work?</h2>
+<p>I tested every model REAP could reach with my own free keys on December 11, 2026. <strong>45 of 46 models answered</strong>, across six providers:</p>
+<ul>
+<li><strong>Google AI Studio:</strong> 13 models</li>
+<li><strong>NVIDIA NIM:</strong> 12 models</li>
+<li><strong>OpenRouter:</strong> 9 of 10 models (one was rate-limited upstream)</li>
+<li><strong>BazaarLink:</strong> 6 models</li>
+<li><strong>Groq:</strong> 4 models</li>
+<li><strong>Z.AI:</strong> 1 model</li>
+</ul>
+<p>Then I sent 18 requests to <code>auto</code>. All 18 succeeded, and four of them recovered from a slow or failing model along the way. My client never noticed.</p>
+<p>The test also showed how quickly &quot;free&quot; changes. SambaNova and Mistral now ask for payment before they answer, and several Gemini models appear in Google&#39;s list with a free quota of zero. I removed them all from REAP&#39;s catalog.</p>
+<hr>
+<h2>What REAP does</h2>
+<p>REAP stands for <strong>Routing, Enforcement, Analytics &amp; Proxy</strong>. It sits between your tools and your providers:</p>
+<pre><code>Claude Code ─┐                      ┌─ Gemini
+Codex CLI   ─┤                      ├─ Groq
+Cursor      ─┼──►  REAP (auto)  ──►─┼─ NVIDIA NIM
+OpenCode    ─┤                      ├─ OpenRouter
+Your app    ─┘                      └─ Ollama (local)
+</code></pre>
+<p>For every request, it:</p>
+<ul>
+<li><strong>Picks a model.</strong> It looks at prompt length, code, stack traces, images and tool calls, then matches the request to a suitable model.</li>
+<li><strong>Switches when one fails.</strong> If a provider is rate-limited or down, it tries the next one, up to 12 attempts by default.</li>
+<li><strong>Handles slow starts.</strong> If the first token takes too long, it can start a backup request.</li>
+<li><strong>Blocks paid models.</strong> The free-only guard is on by default.</li>
+</ul>
+<p>It speaks the OpenAI Chat Completions, OpenAI Responses and Anthropic Messages formats, so most tools need only a new URL.</p>
+<hr>
+<h2>Step 1: Start the gateway</h2>
+<p>You need Git and Docker.</p>
+<pre><code>git clone https://github.com/KartikRajaS/reap-llm-gateway.git
+cd reap-llm-gateway
+cp .env.example .env
+</code></pre>
+<p>Generate two secrets by running this command twice:</p>
+<pre><code>openssl rand -hex 32
+</code></pre>
+<p>Open <code>.env</code> and paste them in:</p>
+<pre><code>ENCRYPTION_KEY=&lt;first value&gt;
+GATEWAY_API_KEYS=&lt;second value&gt;
+</code></pre>
+<p>The first encrypts your provider keys. The second is the password your tools will use to reach REAP. Keep both safe, and don&#39;t commit <code>.env</code>.</p>
+<p>Now start it:</p>
+<pre><code>docker compose up --build -d
+</code></pre>
+<p>You now have the console at <code>http://localhost:3000</code> and the API at <code>http://localhost:4000</code>. Both are reachable only from your own machine by default.</p>
+<hr>
+<h2>Step 2: Add your free keys</h2>
+<p>Open the console, click <strong>Token</strong>, and enter your <code>GATEWAY_API_KEYS</code> value. Then go to <strong>Settings → Providers &amp; Keys</strong>.</p>
+<p>You don&#39;t need every provider. Start with these three:</p>
+<ol>
+<li><strong>Google AI Studio.</strong> Large context and image support. Free-tier prompts may be used for training.</li>
+<li><strong>Groq.</strong> Very fast. The free token limits are small, so it suits short requests.</li>
+<li><strong>NVIDIA NIM.</strong> Coding and reasoning models at 40 requests per minute.</li>
+</ol>
+<p>Want more headroom? Add <strong>OpenRouter</strong>, <strong>Z.AI</strong> or <strong>BazaarLink</strong>. REAP&#39;s catalog covers 16 providers, including local ones.</p>
+<p><img src="medium-images/2-settings.png" alt="Adding a provider API key in REAP&#39;s settings"></p>
+<p>REAP validates each key when you save it and stores it encrypted.</p>
+<blockquote>
+<p><strong>Play fair.</strong> Don&#39;t create multiple accounts to get around a provider&#39;s limits. It can break their terms and get you banned. Pooling <em>different</em> providers is the point.</p>
+</blockquote>
+<hr>
+<h2>Step 3: Test it</h2>
+<pre><code>export REAP_API_KEY=&quot;&lt;your GATEWAY_API_KEYS value&gt;&quot;
+
+curl -i http://localhost:4000/v1/chat/completions \
+  -H &quot;Authorization: Bearer $REAP_API_KEY&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d &#39;{
+    &quot;model&quot;: &quot;auto&quot;,
+    &quot;messages&quot;: [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;Write a TypeScript debounce helper&quot;}]
+  }&#39;
+</code></pre>
+<p>Look at the response headers. <code>X-REAP-Provider</code> and <code>X-REAP-Model</code> tell you who answered, and <code>X-REAP-Hops</code> tells you about the attempts it took to get there.</p>
+<hr>
+<h2>Step 4: Connect your coding agent</h2>
+<h3>Claude Code</h3>
+<pre><code>export ANTHROPIC_BASE_URL=&quot;http://localhost:4000&quot;
+export ANTHROPIC_AUTH_TOKEN=&quot;$REAP_API_KEY&quot;
+export ANTHROPIC_MODEL=&quot;auto&quot;
+export ANTHROPIC_DEFAULT_OPUS_MODEL=&quot;auto&quot;
+export ANTHROPIC_DEFAULT_SONNET_MODEL=&quot;auto&quot;
+export ANTHROPIC_DEFAULT_HAIKU_MODEL=&quot;auto&quot;
+
+claude
+</code></pre>
+<p>To be clear, this does not give you free Claude. You get the Claude Code interface with free models answering behind it.</p>
+<h3>Codex CLI</h3>
+<p>Add this to <code>~/.codex/config.toml</code>:</p>
+<pre><code>model = &quot;auto&quot;
+model_provider = &quot;reap&quot;
+
+[model_providers.reap]
+name = &quot;REAP Free Gateway&quot;
+base_url = &quot;http://localhost:4000/v1&quot;
+wire_api = &quot;responses&quot;
+env_key = &quot;REAP_API_KEY&quot;
+</code></pre>
+<h3>Aider</h3>
+<pre><code>export OPENAI_API_BASE=&quot;http://localhost:4000/v1&quot;
+export OPENAI_API_KEY=&quot;$REAP_API_KEY&quot;
+
+aider --model openai/auto
+</code></pre>
+<h3>Almost everything else</h3>
+<p>Cline, Continue, OpenCode and other OpenAI-compatible tools need the same three values:</p>
+<ul>
+<li><strong>Base URL:</strong> <code>http://localhost:4000/v1</code></li>
+<li><strong>API key:</strong> your gateway token</li>
+<li><strong>Model:</strong> <code>auto</code></li>
+</ul>
+<p>You&#39;ll find copy-ready snippets in the console under <strong>Settings → Coding Agent Setup Guide</strong>.</p>
+<hr>
+<h2>Not a developer? Use the Chat screen</h2>
+<p>Once REAP is running, you don&#39;t need a coding agent. Open <strong>Chat</strong> in the console and start typing.</p>
+<p><img src="medium-images/3-chat.png" alt="Chatting with free models in REAP&#39;s Chat screen"></p>
+<p>You can attach photos, PDFs, CSVs and text files. With automatic routing, a message with a photo goes only to a model that can see images. Conversations are saved in your browser, and the model picker flags models that may train on what you send.</p>
+<hr>
+<h2>Add a safety net that never runs out</h2>
+<p>Free quotas end. Your laptop doesn&#39;t. If you use <a href="https://ollama.com">Ollama</a>, pull a model:</p>
+<pre><code>ollama pull qwen2.5-coder:7b
+</code></pre>
+<p>Then turn it on in <code>.env</code>:</p>
+<pre><code>OLLAMA_ENABLED=true
+</code></pre>
+<p>Run <code>docker compose up -d</code> again, and REAP can use your local model too. It won&#39;t match the best cloud models, but it has no daily quota. LM Studio and llama.cpp work the same way.</p>
+<hr>
+<h2>Before you paste in your company&#39;s code</h2>
+<p>Free often means you pay with data. Some providers may train on free-tier prompts.</p>
+<p>For sensitive work, add this header:</p>
+<pre><code>X-REAP-Privacy: true
+</code></pre>
+<p>REAP will then route only to providers its catalog marks as not training on prompts, or to local models. Treat that as a filter rather than a legal guarantee, and read the provider&#39;s policy yourself. For anything truly confidential, stay local.</p>
+<hr>
+<h2>What it won&#39;t do</h2>
+<ul>
+<li><strong>It won&#39;t match a top paid model.</strong> Free models are good for tests, boilerplate, explanations and small fixes. Hard architectural work is another matter.</li>
+<li><strong>It won&#39;t behave identically every time.</strong> Different models may answer different requests.</li>
+<li><strong>It won&#39;t remove limits.</strong> If every provider is exhausted, you wait or go local.</li>
+<li><strong>It isn&#39;t a production backend.</strong> Free tiers come with no promises.</li>
+</ul>
+<hr>
+<h2>Final thoughts</h2>
+<p>You don&#39;t need one provider with an enormous free plan. You need several modest ones and something to switch between them, so that a rate limit becomes a routing decision instead of the end of your session.</p>
+<p>Start with one key and one agent. Add a second provider the first time you hit a limit.</p>
+<p><strong>The code is on GitHub: <a href="https://github.com/KartikRajaS/reap-llm-gateway">KartikRajaS/reap-llm-gateway</a>.</strong> If it saves you a few 429s, a star helps others find it.</p>
+<p>Which free provider has lasted longest for you? Tell me in the comments, and I&#39;ll look at adding the ones I&#39;ve missed.
+</content>
+</invoke>
+<invoke name="Bash">
+<parameter name="command">cd &quot;/Users/kartikrajas/SKRANX Projects/skranx-free-llm&quot;; wc -w docs/medium-blog-post.md; git fetch -q origin 2&gt;/dev/null; git branch -r; git show origin/main:docker-compose.yml | grep -nE &quot;GATEWAY_API_KEYS|ports|4000:|3000:&quot;; git ls-tree -r origin/main --name-only | grep -E &quot;ChatPage|env.example&quot;; grep -rn &quot;X-REAP-Hops&quot; backend/src --include=*.ts | head -4; grep -n &quot;Token&quot; frontend/src/App.tsx | head</p>
+</body></html>

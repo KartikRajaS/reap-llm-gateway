@@ -252,7 +252,7 @@ describe('ContextTrimmerService, Routing Profiles, Privacy Guard & Named Combos 
         name: 'custom-chain',
         description: 'NIM then Groq',
         legs: [
-          { providerId: 'nvidia_nim', modelId: 'qwen/qwen2.5-coder-32b-instruct' },
+          { providerId: 'nvidia_nim', modelId: 'poolside/laguna-xs-2.1' },
           { providerId: 'groq', modelId: 'openai/gpt-oss-120b' },
         ],
         fallbackToAuto: false,
@@ -296,12 +296,12 @@ describe('ContextTrimmerService, Routing Profiles, Privacy Guard & Named Combos 
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.provider.id).toBe('nvidia_nim');
-    expect(res.model.id).toBe('qwen/qwen2.5-coder-32b-instruct');
+    expect(res.model.id).toBe('poolside/laguna-xs-2.1');
 
     // Verify learnedPromptCap persisted onto model
     const updatedModels = (await store.getModels())!;
     const updatedNim = updatedModels.find(
-      (m) => m.providerId === 'nvidia_nim' && m.id === 'qwen/qwen2.5-coder-32b-instruct',
+      (m) => m.providerId === 'nvidia_nim' && m.id === 'poolside/laguna-xs-2.1',
     );
     expect(updatedNim?.learnedMaxTokens).toBeLessThan(4096);
     expect(updatedNim?.learnedPromptCap).toBeGreaterThan(0);

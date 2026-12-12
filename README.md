@@ -10,6 +10,7 @@ The repository also includes the **Free LLM API Competitive Intelligence CLI** (
 
 - [Quick Start](#quick-start)
 - [Gateway Configuration Variables (`.env`)](#gateway-configuration-variables-env)
+- [Provider Status & Access](#provider-status--access)
 - [API Endpoints, Routing Profiles & Headers](#api-endpoints-routing-profiles--headers)
 - [Chat](#chat)
 - [Coding Agent Configuration & Variable Setup](#coding-agent-configuration--variable-setup)
@@ -119,18 +120,54 @@ Comma-separate multiple keys in any `*_API_KEYS` / `*_API_TOKENS` variable for a
 | `NVIDIA_NIM_API_KEYS` | `nvidia_nim` | NVIDIA NIM free prototyping tier |
 | `OPENROUTER_API_KEYS` | `openrouter` | Strictly `:free` / `$0` models (shared provider pool) |
 | `BAZAARLINK_API_KEYS` | `bazaarlink` | BazaarLink Free shared pool |
-| `SAMBANOVA_API_KEYS` | `sambanova` | SambaNova Cloud Developer free tier |
-| `ZAI_API_KEYS` | `zai_glm` | Z.AI free flash models |
+| `ZAI_API_KEYS` | `zai_glm` | Z.AI free flash model (`glm-4.5-flash`) |
 | `HF_API_TOKENS` | `huggingface_router` | HuggingFace Inference Router (`router.huggingface.co/v1`) |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKENS` | `cloudflare_ai` | Cloudflare Workers AI (both variables required to auto-enable) |
 | `COHERE_API_KEYS` | `cohere` | Cohere trial compatibility API |
 | `CEREBRAS_API_KEYS` | `cerebras` | Cerebras Inference |
-| `MISTRAL_API_KEYS` | `mistral` | Legacy Mistral free tier |
-| `CODESTRAL_API_KEYS` | `mistral_codestral` | Legacy Codestral endpoint |
 | `XAI_API_KEYS` | `xai_grok` | xAI Grok |
 | `OLLAMA_ENABLED`, `OLLAMA_BASE_URL` | `ollama_local` | Default `false`, `http://host.docker.internal:11434/v1` |
 | `LM_STUDIO_ENABLED`, `LM_STUDIO_BASE_URL` | `lm_studio` | Default `false`, `http://host.docker.internal:1234/v1` |
 | `LLAMA_CPP_ENABLED`, `LLAMA_CPP_BASE_URL` | `llama_cpp` | Default `false`, `http://host.docker.internal:8080/v1` |
+
+---
+
+## Provider Status & Access
+
+Every reachable model was called with a real free-tier key on **2026-12-11**. Free tiers change often, so treat this as a snapshot.
+
+### Working
+
+To use one: create a key, then paste it in **Settings -> Providers & Keys** (validated and encrypted on save), or set the variable in `.env` before first start.
+
+| Provider | Get a key | Variable | Models answering |
+|---|---|---|---|
+| Google AI Studio | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `GEMINI_API_KEYS` | 13 of 13 |
+| NVIDIA NIM | [build.nvidia.com](https://build.nvidia.com/) | `NVIDIA_NIM_API_KEYS` | 12 of 12 |
+| OpenRouter | [openrouter.ai/keys](https://openrouter.ai/keys) | `OPENROUTER_API_KEYS` | 9 of 10 (`liquid/lfm-3-1.7b:free` was rate-limited upstream) |
+| BazaarLink | [bazaarlink.ai/free](https://bazaarlink.ai/free) | `BAZAARLINK_API_KEYS` | 6 of 6 |
+| Groq | [console.groq.com/keys](https://console.groq.com/keys) | `GROQ_API_KEYS` | 4 of 4 |
+| Z.AI | [z.ai](https://z.ai) | `ZAI_API_KEYS` | 1 of 1 (often overloaded; expect occasional `429`) |
+
+Without a key: set `KEYLESS_OPT_IN=true` on first start, or turn on keyless routing in **Settings**, to use Kilo (`kilo-auto/free`) and OVHcloud (`gpt-oss-120b`). Both answered, but OVHcloud allows only a few anonymous requests before returning `429`.
+
+### Not tested
+
+In the catalog and off by default, because no key or runtime was available to test them: Cloudflare Workers AI, HuggingFace, Cohere, Cerebras, xAI, Ollama, LM Studio and llama.cpp. `/v1/embeddings` returns `503` unless Cloudflare or Ollama is enabled, because no other provider offers an embedding model.
+
+### Removed
+
+| Provider or model | Why |
+|---|---|
+| SambaNova | `402 PAYMENT_METHOD_REQUIRED` on every model |
+| Mistral, Codestral | `402`: API now needs a subscription |
+| Gemini Pro (`gemini-pro-latest`, `gemini-3.1-pro-preview*`), `gemini-omni-*`, `gemini-4-carbon`, `gemini-4-neon` | Free quota is 0 |
+| `gemini-2.5-flash` | `404`, closed to new users |
+| NVIDIA `deepseek-r1`, `qwen2.5-coder-32b-instruct` | `404` / `410`, retired |
+| NVIDIA `z-ai/glm-5.3-flash` | Times out |
+| OpenRouter `google/gemma-4-*:free` | Always rate-limited upstream |
+
+On upgrade, the gateway drops removed providers from Redis. Keys you saved for them stay stored but unused. To use one on a paid plan, add it under **Settings -> Custom & Local Runtimes**.
 
 ---
 
@@ -165,7 +202,7 @@ REAP intentionally exposes **one virtual router selector — `auto`** — instea
   - `Authorization: Bearer <token>` or `x-api-key: <token>` — Gateway auth key
   - `X-Agent-Id` / `X-Agent-Name` — Attribution shown in Dashboard request logs (otherwise inferred from `User-Agent`)
   - `X-Workspace-Path` — Workspace path recorded in request audit logs
-  - `X-Session-Id` — Sticky session identifier (keeps multi-turn tool calls on a healthy route up to `stickySessionTtlSec`)
+  - `X-Session-Id` + `X-REAP-Sticky: true` — Sticky session (keeps `auto` requests on one healthy route up to `stickySessionTtlSec`). `X-Session-Id` alone does not pin a route
   - `X-REAP-Privacy: true` — Restricts `auto` routing for this request to zero-train / ZDR / local providers (`trainsOnPrompts === false`, also enforceable globally per token via **Scoped Agent Keys**)
   - `X-REAP-Spread: true` — Skips sticky session pinning to spread requests across distinct providers/models
   - `X-REAP-Cache: bypass` — Forces a fresh upstream call when response caching is enabled

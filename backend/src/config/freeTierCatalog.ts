@@ -7,7 +7,6 @@ export type BuiltInProviderId =
   | 'openrouter'
   | 'bazaarlink'
   | 'cloudflare_ai'
-  | 'sambanova'
   | 'zai_glm'
   | 'cohere'
   | 'huggingface_router'
@@ -16,8 +15,6 @@ export type BuiltInProviderId =
   | 'ollama_local'
   | 'lm_studio'
   | 'llama_cpp'
-  | 'mistral'
-  | 'mistral_codestral'
   | 'cerebras'
   | 'xai_grok';
 
@@ -416,9 +413,9 @@ export function normalizeProviderDefaults(p: ProviderConfig): ProviderConfig {
         ? p.trainsOnPrompts
         : authMode === 'local'
           ? false
-          : p.id === 'google_gemini' || p.id === 'mistral'
+          : p.id === 'google_gemini'
             ? true
-            : p.id === 'groq' || p.id === 'cloudflare_ai' || p.id === 'sambanova'
+            : p.id === 'groq' || p.id === 'cloudflare_ai'
               ? false
               : 'unknown',
     zeroDataRetention: p.zeroDataRetention ?? false,
@@ -583,24 +580,6 @@ export function getSeedProviders(envOpts: {
       notes: '10,000 Neurons/day free budget; requires Account ID + API Token.',
     },
     {
-      id: 'sambanova',
-      name: 'SambaNova Cloud',
-      baseUrl: 'https://api.sambanova.ai/v1',
-      enabled: true,
-      requiresApiKey: true,
-      authMode: 'api_key',
-      costTier: 'free_permanent',
-      trainsOnPrompts: false,
-      zeroDataRetention: true,
-      rotationStrategy: 'least-loaded',
-      quotaScope: 'per_model',
-      resetTimezone: 'UTC',
-      supportsStreamUsageOption: true,
-      verifiedAt: '2026-12-04',
-      evidenceUrl: 'https://docs.sambanova.ai/docs/en/get-started/rate-limits',
-      notes: 'Permanent free Developer tier with fast RDU inference for Llama, DeepSeek & Qwen.',
-    },
-    {
       id: 'zai_glm',
       name: 'Z.AI (GLM Flash Free)',
       baseUrl: 'https://api.z.ai/api/paas/v4',
@@ -673,42 +652,6 @@ export function getSeedProviders(envOpts: {
       verifiedAt: '2026-12-04',
       evidenceUrl: 'https://endpoints.ai.cloud.ovh.net/',
       notes: 'Opt-in keyless sandbox with strict anonymous RPM limits (12 RPM).',
-    },
-    {
-      id: 'mistral',
-      name: 'Mistral La Plateforme (Deprecated Experiment)',
-      baseUrl: 'https://api.mistral.ai/v1',
-      enabled: false,
-      deprecated: true,
-      requiresApiKey: true,
-      authMode: 'api_key',
-      costTier: 'trial_credit',
-      trainsOnPrompts: true,
-      rotationStrategy: 'round-robin',
-      quotaScope: 'per_model',
-      resetTimezone: 'UTC',
-      supportsStreamUsageOption: false,
-      verifiedAt: '2026-12-04',
-      evidenceUrl: 'https://docs.mistral.ai/getting-started/models/',
-      notes: 'Deprecated free Experiment defaults; re-enable explicitly if your account retains free quota.',
-    },
-    {
-      id: 'mistral_codestral',
-      name: 'Mistral Codestral (Deprecated Free)',
-      baseUrl: 'https://codestral.mistral.ai/v1',
-      enabled: false,
-      deprecated: true,
-      requiresApiKey: true,
-      authMode: 'api_key',
-      costTier: 'trial_credit',
-      trainsOnPrompts: true,
-      rotationStrategy: 'round-robin',
-      quotaScope: 'per_model',
-      resetTimezone: 'UTC',
-      supportsStreamUsageOption: false,
-      verifiedAt: '2026-12-04',
-      evidenceUrl: 'https://docs.mistral.ai/capabilities/code_generation/',
-      notes: 'Deprecated standalone free Codestral endpoint; disabled by default.',
     },
     {
       id: 'xai_grok',
@@ -854,20 +797,6 @@ export function getSeedModels(): CatalogModelConfig[] {
       isFreeVerified: true,
     },
     {
-      id: 'gemini-2.5-flash',
-      providerId: 'google_gemini',
-      displayName: 'Gemini 2.5 Flash',
-      weight: 8,
-      tier: 'HIGH',
-      isClassifier: false,
-      enabled: true,
-      contextWindow: 1048576,
-      maxOutputTokens: 65536,
-      capabilities: { tools: true, vision: true, reasoning: true, jsonMode: true, structuredOutput: true },
-      limits: { rpm: 5, rpd: 20, tpm: 250000, tpd: null },
-      isFreeVerified: true,
-    },
-    {
       id: 'gemini-3.5-flash-lite',
       providerId: 'google_gemini',
       displayName: 'Gemini 3.5 Flash Lite',
@@ -921,96 +850,6 @@ export function getSeedModels(): CatalogModelConfig[] {
       isFreeVerified: true,
     },
 
-    // 2. Mistral La Plateforme
-    {
-      id: 'mistral-large-latest',
-      providerId: 'mistral',
-      displayName: 'Mistral Large',
-      weight: 9,
-      tier: 'CRITICAL',
-      isClassifier: false,
-      enabled: true,
-      contextWindow: 128000,
-      limits: { rpm: 60, rpd: null, tpm: 500000, tpd: null, tpmo: 1000000000 },
-      isFreeVerified: true,
-    },
-    {
-      id: 'mistral-medium-latest',
-      providerId: 'mistral',
-      displayName: 'Mistral Medium',
-      weight: 8,
-      tier: 'HIGH',
-      isClassifier: false,
-      enabled: true,
-      contextWindow: 128000,
-      limits: { rpm: 60, rpd: null, tpm: 500000, tpd: null, tpmo: 1000000000 },
-      isFreeVerified: true,
-    },
-    {
-      id: 'devstral-2',
-      providerId: 'mistral',
-      displayName: 'Devstral 2',
-      weight: 8,
-      tier: 'HIGH',
-      isClassifier: false,
-      enabled: true,
-      codingOptimized: true,
-      contextWindow: 128000,
-      limits: { rpm: 60, rpd: null, tpm: 500000, tpd: null, tpmo: 1000000000 },
-      isFreeVerified: true,
-    },
-    {
-      id: 'mistral-small-latest',
-      providerId: 'mistral',
-      displayName: 'Mistral Small',
-      weight: 6,
-      tier: 'MEDIUM',
-      isClassifier: false,
-      enabled: true,
-      contextWindow: 128000,
-      limits: { rpm: 60, rpd: null, tpm: 500000, tpd: null, tpmo: 1000000000 },
-      isFreeVerified: true,
-    },
-    {
-      id: 'mistral-nemo',
-      providerId: 'mistral',
-      displayName: 'Mistral Nemo',
-      weight: 3,
-      tier: 'LOW',
-      isClassifier: true,
-      enabled: true,
-      contextWindow: 128000,
-      limits: { rpm: 60, rpd: null, tpm: 500000, tpd: null, tpmo: 1000000000 },
-      isFreeVerified: true,
-    },
-    {
-      id: 'ministral-3b-latest',
-      providerId: 'mistral',
-      displayName: 'Ministral 3B',
-      weight: 2,
-      tier: 'LOW',
-      isClassifier: true,
-      enabled: true,
-      contextWindow: 128000,
-      limits: { rpm: 60, rpd: null, tpm: 500000, tpd: null, tpmo: 1000000000 },
-      isFreeVerified: true,
-    },
-
-    // 3. Mistral Codestral
-    {
-      id: 'codestral-latest',
-      providerId: 'mistral_codestral',
-      displayName: 'Codestral Latest',
-      weight: 9,
-      tier: 'CRITICAL',
-      isClassifier: false,
-      enabled: true,
-      codingOptimized: true,
-      contextWindow: 256000,
-      limits: { rpm: 30, rpd: 2000, tpm: null, tpd: null },
-      isFreeVerified: true,
-    },
-
     // 4. GroqCloud
     {
       id: 'openai/gpt-oss-120b',
@@ -1053,9 +892,9 @@ export function getSeedModels(): CatalogModelConfig[] {
 
     // 5. NVIDIA NIM
     {
-      id: 'deepseek-ai/deepseek-r1',
+      id: 'nvidia/nemotron-3-ultra-550b-a55b',
       providerId: 'nvidia_nim',
-      displayName: 'DeepSeek R1 (NIM)',
+      displayName: 'Nemotron 3 Ultra 550B (NIM)',
       weight: 9,
       tier: 'CRITICAL',
       isClassifier: false,
@@ -1066,28 +905,15 @@ export function getSeedModels(): CatalogModelConfig[] {
       isFreeVerified: true,
     },
     {
-      id: 'nvidia/llama-3.1-nemotron-70b-instruct',
+      id: 'poolside/laguna-xs-2.1',
       providerId: 'nvidia_nim',
-      displayName: 'Llama 3.1 Nemotron 70B (NIM)',
-      weight: 8,
-      tier: 'HIGH',
-      isClassifier: false,
-      enabled: false,
-      deprecated: true,
-      contextWindow: 131072,
-      limits: { rpm: 40, rpd: null, tpm: null, tpd: null },
-      isFreeVerified: true,
-    },
-    {
-      id: 'qwen/qwen2.5-coder-32b-instruct',
-      providerId: 'nvidia_nim',
-      displayName: 'Qwen 2.5 Coder 32B (NIM)',
+      displayName: 'Laguna XS 2.1 (NIM)',
       weight: 8,
       tier: 'HIGH',
       isClassifier: false,
       enabled: true,
       codingOptimized: true,
-      contextWindow: 32768,
+      contextWindow: 131072,
       limits: { rpm: 40, rpd: null, tpm: null, tpd: null },
       isFreeVerified: true,
     },
@@ -1241,49 +1067,6 @@ export function getSeedModels(): CatalogModelConfig[] {
       isFreeVerified: true,
     },
 
-    // 8. SambaNova Cloud
-    {
-      id: 'Meta-Llama-3.3-70B-Instruct',
-      providerId: 'sambanova',
-      displayName: 'Llama 3.3 70B (SambaNova)',
-      weight: 8,
-      benchmarkScore: 80,
-      tier: 'HIGH',
-      isClassifier: false,
-      enabled: true,
-      contextWindow: 131072,
-      limits: { rpm: 30, rpd: 500, tpm: null, tpd: null },
-      isFreeVerified: true,
-    },
-    {
-      id: 'DeepSeek-R1-Distill-Llama-70B',
-      providerId: 'sambanova',
-      displayName: 'DeepSeek R1 Distill 70B (SambaNova)',
-      weight: 9,
-      benchmarkScore: 85,
-      tier: 'CRITICAL',
-      isClassifier: false,
-      enabled: true,
-      contextWindow: 65536,
-      capabilities: { tools: true, reasoning: true, jsonMode: true },
-      limits: { rpm: 20, rpd: 300, tpm: null, tpd: null },
-      isFreeVerified: true,
-    },
-    {
-      id: 'Qwen2.5-Coder-32B-Instruct',
-      providerId: 'sambanova',
-      displayName: 'Qwen 2.5 Coder 32B (SambaNova)',
-      weight: 8,
-      benchmarkScore: 82,
-      tier: 'HIGH',
-      isClassifier: false,
-      enabled: true,
-      codingOptimized: true,
-      contextWindow: 32768,
-      limits: { rpm: 30, rpd: 500, tpm: null, tpd: null },
-      isFreeVerified: true,
-    },
-
     // 9. Z.AI GLM Free Flash
     {
       id: 'glm-4.5-flash',
@@ -1332,7 +1115,7 @@ export function getSeedModels(): CatalogModelConfig[] {
 
     // 11. Opt-in Keyless Free Gateways
     {
-      id: 'kilo/auto:free',
+      id: 'kilo-auto/free',
       providerId: 'kilo_gateway',
       displayName: 'Kilo Free Auto',
       weight: 5,
@@ -1345,16 +1128,15 @@ export function getSeedModels(): CatalogModelConfig[] {
       isFreeVerified: true,
     },
     {
-      id: 'Qwen2.5-Coder-32B-Instruct',
+      id: 'gpt-oss-120b',
       providerId: 'ovh_ai',
-      displayName: 'OVH Qwen 2.5 Coder 32B (Keyless)',
+      displayName: 'OVH GPT OSS 120B (Keyless)',
       weight: 6,
       benchmarkScore: 78,
       tier: 'MEDIUM',
       isClassifier: false,
       enabled: true,
-      codingOptimized: true,
-      contextWindow: 32768,
+      contextWindow: 131072,
       limits: { rpm: 12, rpd: 120, tpm: null, tpd: null },
       isFreeVerified: true,
     },
@@ -1522,8 +1304,6 @@ export function getDefaultGatewaySettings(envOpts: {
         'llama3.1-8b',
         'gemini-3.5-flash-lite',
         'gemini-3.1-flash-lite',
-        'ministral-3b-latest',
-        'mistral-nemo',
         'llama3.2:3b',
       ],
     },

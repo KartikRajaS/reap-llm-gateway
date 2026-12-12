@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Play, Search, X } from 'lucide-react';
 import { api } from '../api/client';
 import { AuditLogEntry, ReplayResponse } from '../types';
@@ -46,6 +46,7 @@ export const RequestLogsPanel: React.FC<Props> = ({
   const [replaying, setReplaying] = useState(false);
   const [replayResult, setReplayResult] = useState<ReplayResponse | null>(null);
   const [replayError, setReplayError] = useState<string | null>(null);
+  const openedId = useRef<string | null>(null);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const handleOpenSelected = (entry: AuditLogEntry) => {
@@ -53,6 +54,20 @@ export const RequestLogsPanel: React.FC<Props> = ({
     setReplayModel('');
     setReplayResult(null);
     setReplayError(null);
+    // List rows carry no prompt or output; load the full entry for the drawer.
+    openedId.current = entry.id;
+    api
+      .getLogById(entry.id)
+      .then((res) => {
+        if (openedId.current === entry.id) {
+          setSelected((cur) => (cur?.id === entry.id ? res.entry : cur));
+        }
+      })
+      .catch((err) => {
+        if (openedId.current === entry.id) {
+          setReplayError(err instanceof Error ? err.message : 'Failed to load request details');
+        }
+      });
   };
 
   const handleReplay = async () => {

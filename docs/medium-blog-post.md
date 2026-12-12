@@ -16,7 +16,7 @@ That's why I built **REAP LLM Gateway**. It runs on your machine, holds your fre
 
 In this guide, you'll set it up, connect your coding agents, and learn how many free tokens you can really expect.
 
-![REAP LLM Gateway dashboard showing capacity, usage and reliability](../dashboard.png)
+![REAP LLM Gateway dashboard showing capacity, usage and reliability](medium-images/1-dashboard.png)
 
 ---
 
@@ -40,6 +40,23 @@ It's a real ceiling, but you won't get near it. Nobody sends a 250,000-token pro
 That is still a lot of free AI from one provider. But notice what runs out first: **requests, not tokens**. Coding agents make many small calls, so adding providers helps more than chasing a bigger token number.
 
 Limits change often, so check each provider's page before relying on these.
+
+---
+
+## Does it actually work?
+
+I tested every model REAP could reach with my own free keys on December 11, 2026. **45 of 46 models answered**, across six providers:
+
+- **Google AI Studio:** 13 models
+- **NVIDIA NIM:** 12 models
+- **OpenRouter:** 9 of 10 models (one was rate-limited upstream)
+- **BazaarLink:** 6 models
+- **Groq:** 4 models
+- **Z.AI:** 1 model
+
+Then I sent 18 requests to `auto`. All 18 succeeded, and four of them recovered from a slow or failing model along the way. My client never noticed.
+
+The test also showed how quickly "free" changes. SambaNova and Mistral now ask for payment before they answer, and several Gemini models appear in Google's list with a free quota of zero. I removed them all from REAP's catalog.
 
 ---
 
@@ -111,13 +128,13 @@ You don't need every provider. Start with these three:
 2. **Groq.** Very fast. The free token limits are small, so it suits short requests.
 3. **NVIDIA NIM.** Coding and reasoning models at 40 requests per minute.
 
-Want more headroom? Add **OpenRouter**, **SambaNova**, **Cloudflare Workers AI** or **Z.AI**. REAP's catalog covers 19 providers, including local ones.
+Want more headroom? Add **OpenRouter**, **Z.AI** or **BazaarLink**. REAP's catalog covers 16 providers, including local ones.
 
-![Adding a provider API key in REAP's settings](../settings.png)
+![Adding a provider API key in REAP's settings](medium-images/2-settings.png)
 
 REAP validates each key when you save it and stores it encrypted.
 
-> **Play fair.** Don't create multiple accounts to get around a provider's limits. It usually breaks their terms and can get you banned. Pooling *different* providers is the point.
+> **Play fair.** Don't create multiple accounts to get around a provider's limits. It can break their terms and get you banned. Pooling *different* providers is the point.
 
 ---
 
@@ -195,6 +212,8 @@ You'll find copy-ready snippets in the console under **Settings → Coding Agent
 ## Not a developer? Use the Chat screen
 
 Once REAP is running, you don't need a coding agent. Open **Chat** in the console and start typing.
+
+![Chatting with free models in REAP's Chat screen](medium-images/3-chat.png)
 
 You can attach photos, PDFs, CSVs and text files. With automatic routing, a message with a photo goes only to a model that can see images. Conversations are saved in your browser, and the model picker flags models that may train on what you send.
 

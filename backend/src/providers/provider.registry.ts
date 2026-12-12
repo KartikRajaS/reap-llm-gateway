@@ -114,8 +114,32 @@ function extractDiscoveredCapabilities(
   return hasAny ? caps : undefined;
 }
 
+/**
+ * Listed by the provider but unusable on a free key, as tested on 2026-12-11: Gemini entries have a
+ * free quota of 0 (or are closed to new users), NVIDIA entries are retired or always time out, and
+ * OpenRouter entries are permanently rate-limited upstream.
+ */
+const NON_WORKING_MODELS = new Set([
+  'google_gemini:gemini-2.5-flash',
+  'google_gemini:gemini-pro-latest',
+  'google_gemini:gemini-3.1-pro-preview',
+  'google_gemini:gemini-3.1-pro-preview-customtools',
+  'google_gemini:gemini-omni-flash-preview',
+  'google_gemini:gemini-omni-1.1-flash',
+  'google_gemini:gemini-omni-1.2-flash',
+  'google_gemini:gemini-4-carbon',
+  'google_gemini:gemini-4-neon',
+  'nvidia_nim:deepseek-ai/deepseek-r1',
+  'nvidia_nim:qwen/qwen2.5-coder-32b-instruct',
+  'nvidia_nim:z-ai/glm-5.3-flash',
+  'openrouter:google/gemma-4-26b-a4b-it:free',
+  'openrouter:google/gemma-4-31b-it:free',
+]);
+
 export function isStrictlyFreeModel(provider: ProviderConfig, model: DiscoveredModel): boolean {
   const idLower = model.id.toLowerCase();
+
+  if (NON_WORKING_MODELS.has(`${provider.id}:${idLower}`)) return false;
 
   if (provider.id === 'openrouter') {
     if (isNonChatMediaModel(model)) return false;
@@ -217,33 +241,14 @@ export function isStrictlyFreeModel(provider: ProviderConfig, model: DiscoveredM
     return true;
   }
 
-  if (provider.id === 'sambanova') {
-    if (
-      idLower.includes('whisper') ||
-      idLower.includes('tts') ||
-      idLower.includes('guard') ||
-      idLower.includes('audio')
-    ) {
-      return false;
-    }
-    return true;
-  }
-
   if (provider.id === 'zai_glm') {
     // Only permanent free flash variants on Z.AI (exclude paid glm-5.3-flash / code 1113 tiers)
     return /^glm-4(?:\.5)?-flash(?:x|-250414)?$/i.test(idLower);
   }
 
-  if (provider.id === 'kilo_gateway') {
-    if (isNonChatMediaModel(model)) return false;
-    if (idLower.endsWith(':free')) return true;
-    const promptPrice = model.pricing?.prompt;
-    const completionPrice = model.pricing?.completion;
-    return (
-      (promptPrice === '0' || promptPrice === 0) &&
-      (completionPrice === '0' || completionPrice === 0)
-    );
-  }
+  // Kilo's other free models duplicate OpenRouter's pool; OVH's remaining models are metered.
+  if (provider.id === 'kilo_gateway') return idLower === 'kilo-auto/free';
+  if (provider.id === 'ovh_ai') return idLower === 'gpt-oss-120b';
 
   if (provider.id === 'huggingface_router') {
     if (
@@ -267,13 +272,6 @@ export function isStrictlyFreeModel(provider: ProviderConfig, model: DiscoveredM
       idLower.includes('resnet') ||
       idLower.includes('detr')
     ) {
-      return false;
-    }
-    return true;
-  }
-
-  if (provider.id === 'mistral' || provider.id === 'mistral_codestral') {
-    if (idLower.includes('embed') || idLower.includes('moderation') || idLower.includes('ocr')) {
       return false;
     }
     return true;
