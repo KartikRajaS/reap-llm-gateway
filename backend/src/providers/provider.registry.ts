@@ -277,7 +277,12 @@ export function isStrictlyFreeModel(provider: ProviderConfig, model: DiscoveredM
     return true;
   }
 
-  if (provider.id === 'ollama_local' || provider.id === 'lm_studio' || provider.id === 'llama_cpp') {
+  if (
+    provider.id === 'ollama_local' ||
+    provider.id === 'lm_studio' ||
+    provider.id === 'llama_cpp' ||
+    provider.id === 'magnitude_local'
+  ) {
     return !idLower.includes('whisper') && !idLower.includes('tts');
   }
 

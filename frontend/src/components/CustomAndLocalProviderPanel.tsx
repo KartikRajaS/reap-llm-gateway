@@ -225,7 +225,7 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
               <Cpu className="h-4 w-4 text-emerald-400" />
-              Local Runtime Auto-Discovery (Ollama / LM Studio / llama.cpp)
+              Local Runtime Auto-Discovery (Ollama / LM Studio / llama.cpp / Magnitude)
             </div>
             <button
               type="button"
@@ -240,7 +240,7 @@ export const CustomAndLocalProviderPanel: React.FC<Props> = ({ keys, onRefresh }
 
           {!runtimes ? (
             <p className="text-xs text-slate-400">
-              Probes literal loopback ports (11434 Ollama, 1234 LM Studio, 8080 llama.cpp) to import running local models with one click.
+              Probes literal loopback ports (11434 Ollama, 1234 LM Studio, 8080 llama.cpp, 10100 Magnitude) to import running local models with one click.
             </p>
           ) : (
             <div className="space-y-2">

@@ -13,6 +13,7 @@ export type BuiltInProviderId =
   | 'ollama_local'
   | 'lm_studio'
   | 'llama_cpp'
+  | 'magnitude_local'
   | 'cerebras'
   | 'xai_grok';
 
@@ -415,7 +416,7 @@ export interface DoctorReport {
 }
 
 export interface LocalRuntimeDiscovery {
-  providerId: 'ollama_local' | 'lm_studio' | 'llama_cpp';
+  providerId: 'ollama_local' | 'lm_studio' | 'llama_cpp' | 'magnitude_local';
   name: string;
   baseUrl: string;
   reachable: boolean;

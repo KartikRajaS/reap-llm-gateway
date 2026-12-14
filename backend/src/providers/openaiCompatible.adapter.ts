@@ -1,3 +1,4 @@
+import { localRuntimeApiKey } from '../config/env';
 import { ProviderConfig } from '../config/freeTierCatalog';
 import { inspectEmbeddedJsonError } from '../core/stream.service';
 import { sanitizeToolDefinitions } from '../protocols/schemaSanitizer';
@@ -343,6 +344,9 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
     };
     if (provider.requiresApiKey && apiKey) {
       headers['Authorization'] = `Bearer ${apiKey}`;
+    } else if (provider.authMode === 'local') {
+      const localKey = localRuntimeApiKey(provider.id);
+      if (localKey) headers['Authorization'] = `Bearer ${localKey}`;
     }
     if (provider.id === 'openrouter') {
       headers['HTTP-Referer'] = 'https://reap-gateway.local';

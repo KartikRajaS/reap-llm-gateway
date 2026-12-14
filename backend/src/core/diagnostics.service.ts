@@ -8,6 +8,7 @@ import { validateSafeUpstreamUrl } from '../middleware/security.middleware';
 import { ICacheyStore } from '../storage/cachey.interface';
 import { AuditLoggerService } from './auditLogger.service';
 import { getKeyRotationAge } from './validator.service';
+import { localRuntimeApiKey } from '../config/env';
 
 export interface DoctorCheckItem {
   providerId: ProviderId;
@@ -36,7 +37,7 @@ export interface DoctorReport {
 }
 
 export interface LocalRuntimeDiscovery {
-  providerId: 'ollama_local' | 'lm_studio' | 'llama_cpp';
+  providerId: 'ollama_local' | 'lm_studio' | 'llama_cpp' | 'magnitude_local';
   name: string;
   baseUrl: string;
   reachable: boolean;
@@ -45,7 +46,7 @@ export interface LocalRuntimeDiscovery {
 }
 
 const LOCAL_RUNTIME_CANDIDATES: Array<{
-  providerId: 'ollama_local' | 'lm_studio' | 'llama_cpp';
+  providerId: 'ollama_local' | 'lm_studio' | 'llama_cpp' | 'magnitude_local';
   name: string;
   urls: string[];
 }> = [
@@ -63,6 +64,14 @@ const LOCAL_RUNTIME_CANDIDATES: Array<{
     providerId: 'llama_cpp',
     name: 'llama.cpp Server (Local)',
     urls: ['http://127.0.0.1:8080/v1', 'http://host.docker.internal:8080/v1'],
+  },
+  {
+    providerId: 'magnitude_local',
+    name: 'Magnitude (Local)',
+    urls: [
+      'http://127.0.0.1:10100/inference/v1',
+      'http://host.docker.internal:10100/inference/v1',
+    ],
   },
 ];
 
@@ -339,10 +348,19 @@ export class DiagnosticsService {
           if (!ALLOWED_LOCAL_HOSTS.has(parsed.hostname.toLowerCase())) continue;
 
           const modelsUrl = `${baseUrl.replace(/\/$/, '')}/models`;
+          const localKey = localRuntimeApiKey(candidate.providerId);
           const res = await fetch(modelsUrl, {
             method: 'GET',
+            headers: localKey ? { Authorization: `Bearer ${localKey}` } : undefined,
             signal: AbortSignal.timeout(1500),
           });
+          if (res.status === 401 || res.status === 403) {
+            lastError =
+              candidate.providerId === 'magnitude_local'
+                ? `HTTP ${res.status}: set MAGNITUDE_API_KEY to Magnitude's network key`
+                : `HTTP ${res.status}`;
+            continue;
+          }
           if (!res.ok) {
             lastError = `HTTP ${res.status}`;
             continue;
@@ -392,7 +410,7 @@ export class DiagnosticsService {
   }
 
   async importLocalRuntime(params: {
-    providerId: 'ollama_local' | 'lm_studio' | 'llama_cpp';
+    providerId: 'ollama_local' | 'lm_studio' | 'llama_cpp' | 'magnitude_local';
     baseUrl: string;
     models: string[];
   }): Promise<{ provider: ProviderConfig; importedCount: number }> {

@@ -73,6 +73,10 @@ export interface AppEnv {
   lmStudioBaseUrl: string;
   llamaCppEnabled: boolean;
   llamaCppBaseUrl: string;
+  magnitudeEnabled: boolean;
+  magnitudeBaseUrl: string;
+  /** Magnitude network key. Kept in the environment only; never written to Redis. */
+  magnitudeApiKey: string;
   allowOpenAccess: boolean;
   trustedProxies: string[];
   localPeerHosts: string[];
@@ -193,8 +197,20 @@ export const env: AppEnv = {
   lmStudioBaseUrl: process.env.LM_STUDIO_BASE_URL || 'http://host.docker.internal:1234/v1',
   llamaCppEnabled: parseBool(process.env.LLAMA_CPP_ENABLED, false),
   llamaCppBaseUrl: process.env.LLAMA_CPP_BASE_URL || 'http://host.docker.internal:8080/v1',
+  magnitudeEnabled: parseBool(process.env.MAGNITUDE_ENABLED, false),
+  magnitudeBaseUrl: process.env.MAGNITUDE_BASE_URL || 'http://host.docker.internal:10100/inference/v1',
+  magnitudeApiKey: (process.env.MAGNITUDE_API_KEY || '').trim(),
   allowOpenAccess: ['true', '1'].includes((process.env.ALLOW_OPEN_ACCESS || '').trim().toLowerCase()),
   trustedProxies: parseCsv(process.env.TRUSTED_PROXIES),
   localPeerHosts: parseCsv(process.env.LOCAL_PEER_HOSTS),
   publishedBindAddr: (process.env.PUBLISHED_BIND_ADDR || '').trim(),
 };
+
+/**
+ * Bearer key for a local runtime that asks for one. Only Magnitude does: it requires its
+ * network key from callers outside its own machine, which includes a REAP container.
+ */
+export function localRuntimeApiKey(providerId: string): string {
+  if (providerId === 'magnitude_local') return env.magnitudeApiKey;
+  return '';
+}

@@ -17,7 +17,7 @@ const RunConformanceSchema = z.object({
 });
 
 const ImportLocalSchema = z.object({
-  providerId: z.enum(['ollama_local', 'lm_studio', 'llama_cpp']),
+  providerId: z.enum(['ollama_local', 'lm_studio', 'llama_cpp', 'magnitude_local']),
   baseUrl: z.string().trim().min(1).max(256),
   models: z.array(z.string().trim().min(1).max(160)).max(50).default([]),
 });

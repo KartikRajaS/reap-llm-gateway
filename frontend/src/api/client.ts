@@ -276,7 +276,7 @@ export const api = {
   discoverLocalRuntimes: () =>
     request<{ runtimes: LocalRuntimeDiscovery[] }>('/api/diagnostics/local/discover'),
   importLocalRuntime: (body: {
-    providerId: 'ollama_local' | 'lm_studio' | 'llama_cpp';
+    providerId: 'ollama_local' | 'lm_studio' | 'llama_cpp' | 'magnitude_local';
     baseUrl: string;
     models: string[];
   }) =>

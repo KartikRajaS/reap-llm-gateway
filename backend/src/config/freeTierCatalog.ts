@@ -15,6 +15,7 @@ export type BuiltInProviderId =
   | 'ollama_local'
   | 'lm_studio'
   | 'llama_cpp'
+  | 'magnitude_local'
   | 'cerebras'
   | 'xai_grok';
 
@@ -462,6 +463,8 @@ export function getSeedProviders(envOpts: {
   lmStudioBaseUrl?: string;
   llamaCppEnabled?: boolean;
   llamaCppBaseUrl?: string;
+  magnitudeEnabled?: boolean;
+  magnitudeBaseUrl?: string;
   keylessOptIn?: boolean;
 }): ProviderConfig[] {
   const seeds: ProviderConfig[] = [
@@ -759,6 +762,25 @@ export function getSeedProviders(envOpts: {
       verifiedAt: '2026-12-04',
       evidenceUrl: 'https://github.com/ggml-org/llama.cpp/tree/master/tools/server',
       notes: 'Local llama-server OpenAI-compatible runtime on port 8080.',
+    },
+    {
+      id: 'magnitude_local',
+      name: 'Magnitude (Local)',
+      baseUrl: envOpts.magnitudeBaseUrl || 'http://host.docker.internal:10100/inference/v1',
+      enabled: Boolean(envOpts.magnitudeEnabled),
+      requiresApiKey: false,
+      authMode: 'local',
+      costTier: 'local',
+      trainsOnPrompts: false,
+      zeroDataRetention: true,
+      rotationStrategy: 'round-robin',
+      quotaScope: 'per_model',
+      resetTimezone: 'UTC',
+      supportsStreamUsageOption: true,
+      verifiedAt: '2026-12-14',
+      evidenceUrl: 'https://docs.magnitude.dev/api/endpoints',
+      notes:
+        'Local Magnitude engine on port 10100. Models are discovered from /inference/v1/models. From Docker, set MAGNITUDE_API_KEY to its network key.',
     },
   ];
   return seeds.map(normalizeProviderDefaults);

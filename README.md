@@ -129,6 +129,7 @@ Comma-separate multiple keys in any `*_API_KEYS` / `*_API_TOKENS` variable for a
 | `OLLAMA_ENABLED`, `OLLAMA_BASE_URL` | `ollama_local` | Default `false`, `http://host.docker.internal:11434/v1` |
 | `LM_STUDIO_ENABLED`, `LM_STUDIO_BASE_URL` | `lm_studio` | Default `false`, `http://host.docker.internal:1234/v1` |
 | `LLAMA_CPP_ENABLED`, `LLAMA_CPP_BASE_URL` | `llama_cpp` | Default `false`, `http://host.docker.internal:8080/v1` |
+| `MAGNITUDE_ENABLED`, `MAGNITUDE_BASE_URL`, `MAGNITUDE_API_KEY` | `magnitude_local` | Default `false`, `http://host.docker.internal:10100/inference/v1`. The key is Magnitude's network key, required when REAP runs in Docker. See [Magnitude](#magnitude-local-inference) |
 
 ---
 
@@ -153,7 +154,28 @@ Without a key: set `KEYLESS_OPT_IN=true` on first start, or turn on keyless rout
 
 ### Not tested
 
-In the catalog and off by default, because no key or runtime was available to test them: Cloudflare Workers AI, HuggingFace, Cohere, Cerebras, xAI, Ollama, LM Studio and llama.cpp. `/v1/embeddings` returns `503` unless Cloudflare or Ollama is enabled, because no other provider offers an embedding model.
+In the catalog and off by default, because no key or runtime was available to test them: Cloudflare Workers AI, HuggingFace, Cohere, Cerebras, xAI, Ollama, LM Studio, llama.cpp and Magnitude. `/v1/embeddings` returns `503` unless Cloudflare or Ollama is enabled, because no other provider offers an embedding model.
+
+### Magnitude (local inference)
+
+[Magnitude](https://github.com/magnitudedev/magnitude) runs large open models on your own GPU, RAM and SSD. REAP treats it as the local provider `magnitude_local`: it is private (`trainsOnPrompts: false`), has no quota, and can serve privacy-only requests.
+
+1. Install Magnitude and download a model. On macOS, use the native app: a Magnitude container on a Mac runs on CPU only.
+2. If REAP runs in Docker, turn on network access in Magnitude and copy its network key. Magnitude sees requests from a container as coming from another device. If REAP runs directly on the same machine, no key is needed.
+3. In `.env`, set:
+
+   ```bash
+   MAGNITUDE_ENABLED=true
+   MAGNITUDE_API_KEY=<Magnitude network key>
+   # Default; change only if Magnitude listens elsewhere
+   MAGNITUDE_BASE_URL=http://host.docker.internal:10100/inference/v1
+   ```
+
+4. Restart REAP, then open **Settings -> Custom & Local Runtimes -> Local Runtime Auto-Discovery** and import the models Magnitude lists. The catalog sync also discovers them.
+
+The key is read from the environment only. It is never stored in Redis or shown in the console. Magnitude has no embeddings endpoint.
+
+`MAGNITUDE_ENABLED` sets the provider's initial state on first start. After that, turn it on or off in **Settings**.
 
 ### Removed
 

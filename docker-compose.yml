@@ -72,6 +72,9 @@ services:
       LM_STUDIO_BASE_URL: ${LM_STUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
       LLAMA_CPP_ENABLED: ${LLAMA_CPP_ENABLED:-false}
       LLAMA_CPP_BASE_URL: ${LLAMA_CPP_BASE_URL:-http://host.docker.internal:8080/v1}
+      MAGNITUDE_ENABLED: ${MAGNITUDE_ENABLED:-false}
+      MAGNITUDE_BASE_URL: ${MAGNITUDE_BASE_URL:-http://host.docker.internal:10100/inference/v1}
+      MAGNITUDE_API_KEY: ${MAGNITUDE_API_KEY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:

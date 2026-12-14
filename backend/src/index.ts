@@ -75,6 +75,8 @@ export async function hydrateOrSeedStore(store: ICacheyStore): Promise<void> {
     lmStudioBaseUrl: env.lmStudioBaseUrl,
     llamaCppEnabled: env.llamaCppEnabled,
     llamaCppBaseUrl: env.llamaCppBaseUrl,
+    magnitudeEnabled: env.magnitudeEnabled,
+    magnitudeBaseUrl: env.magnitudeBaseUrl,
     keylessOptIn: env.keylessOptIn,
   });
   let providers = await store.getProviders();
